@@ -17,12 +17,6 @@ endif
 ifdef DOCKER_HOST
   TF_ARGS += -var="docker_host=$(DOCKER_HOST)"
 endif
-ifdef ENABLE_FEATURE_GATES
-  TF_ARGS += -var="enable_feature_gates=$(ENABLE_FEATURE_GATES)"
-endif
-ifdef ENABLE_RUNTIME_CONFIG
-  TF_ARGS += -var="enable_runtime_config=$(ENABLE_RUNTIME_CONFIG)"
-endif
 ifdef KIND_CLUSTER_NODE_IMAGE
   TF_ARGS += -var="kind_cluster_node_image=$(KIND_CLUSTER_NODE_IMAGE)"
 endif
@@ -108,16 +102,16 @@ test-upgrade: ## Run disposable cluster acceptance (requires RUN_CLUSTER_TESTS=1
 
 lint: ## Run format check, validate, and tflint
 	@echo "Checking formatting (terraform fmt -check)..." \
-	&& terraform fmt -check || (echo "Formatting issues found. Run 'make format' to fix." && exit 1)
+	&& terraform fmt -check -recursive || (echo "Formatting issues found. Run 'make format' to fix." && exit 1)
 	@echo "Validating configuration (terraform validate)..." \
 	&& terraform validate
 	@echo "Linting with tflint..." \
 	&& tflint --init \
-	&& tflint
+	&& tflint --recursive
 
 format: ## Format all Terraform configuration files
 	@echo "Formatting Terraform files..."
-	terraform fmt
+	terraform fmt -recursive
 
 build-node-image: ## Build a Kind node-image from Kubernetes release binaries (requires KUBERNETES_VERSION)
 	@echo "Building node-image from Kubernetes release binaries for version $(KUBERNETES_VERSION)..."

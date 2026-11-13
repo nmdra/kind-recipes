@@ -36,7 +36,7 @@ cleanup_test() {
 
 setup_test() {
   [[ "${RUN_CLUSTER_TESTS:-}" == 1 ]] || fail 'Destructive test disabled. Set RUN_CLUSTER_TESTS=1 only after approval.'
-  local command variable
+  local command variable module
   for command in terraform kubectl docker timeout; do require_command "$command"; done
   REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   # Ambient Terraform options must not redirect state, add user var files, or select a workspace.
@@ -53,6 +53,10 @@ setup_test() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   cp "$REPO_ROOT"/*.tf "$REPO_ROOT/.terraform.lock.hcl" "$TEST_ROOT/"
+  for module in "$REPO_ROOT"/modules/*; do
+    mkdir -p "$TEST_ROOT/modules/$(basename "$module")"
+    cp "$module"/*.tf "$TEST_ROOT/modules/$(basename "$module")/"
+  done
   export KUBECONFIG="$TEST_ROOT/kubeconfig"
   CLUSTER_NAME="tf-test-$(basename "$TEST_ROOT" | tr '[:upper:].' '[:lower:]-')"
   CLUSTER_CONTEXT="kind-$CLUSTER_NAME"

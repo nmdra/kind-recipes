@@ -1,6 +1,6 @@
 # Cluster and networking tests
 
-Run commands from the repository root. Use Terraform 1.15.x, Docker, host Kind CLI v0.33.0, and kubectl 1.37 for the acceptance matrix. These are acceptance targets. Live tests used kubectl 1.36.4 and host Kind CLI 0.32.0. The host tools were not upgraded. The provider embeds Kind 0.33.0. Core cluster acceptance passed. The full networking matrix did not pass. See the recorded result below.
+Run commands from the repository root. Use Terraform 1.15.x, Docker, host Kind CLI v0.33.0, and kubectl 1.37 for the acceptance matrix. These are acceptance targets. **The recorded live results below are historical, from before the module split. They do not validate the current module layout.** Those live tests used kubectl 1.36.4 and host Kind CLI 0.32.0. The host tools were not upgraded. The provider embeds Kind 0.33.0. Core cluster acceptance passed. The full networking matrix did not pass. See the recorded result below.
 
 For configuration, installation, normal cluster operations, and recovery procedures, see the [user guide](../docs/user-guide.md). This page covers test scope, approval, evidence, and cleanup. The commands below give instructions for an approved run. They are not evidence that a run passed.
 
@@ -43,7 +43,18 @@ kubectl kustomize test/kustomize/gateway
 kubectl kustomize test/kustomize/loadbalancer
 ```
 
-`make test-plan` copies only Terraform configuration, the provider lockfile, and the test file into a temporary test root. It does not load local tfvars or existing state. It clears ambient Terraform variable and command-line overrides. It uses mock providers and plan-only runs. It covers image validation, defaults, canonical context output, optional application image loads, and controller inputs. It cannot prove real Kubernetes startup, application image loading, or replacement cleanup.
+`make test-plan` copies root and child-module Terraform configuration, the provider lockfile, all mocked test files, and composition fixture configuration into a temporary test root. It does not load local tfvars or existing state. It clears ambient Terraform variable and command-line overrides. It uses mock providers and plan-only runs. It runs 44 mocked plan tests across four suites:
+
+- `test/upgrade.tftest.hcl`: root outputs, controller opt-in, stable cluster names, dedicated default kubeconfig, and root validation.
+- `test/cluster.tftest.hcl`: direct tests of `modules/kind-cluster`, including image validation, optional image loads, integer node counts and ports, blank names/paths, duplicate port mappings, protocol normalization, zero workers, direct feature/runtime maps, and no default port mappings.
+- `test/controller.tftest.hcl`: direct tests of the uncounted controller resources and image/channel inputs.
+- `test/composition.tftest.hcl`: `test/fixtures/composition` calls cluster children with `for_each`, unique kubeconfig paths, explicit providers, one shared controller, and module-level `depends_on`. Mocked resource contexts prove canonical output forwarding. The child suite proves default port mappings are empty. The fixture does not inspect private resources through module outputs.
+
+Alternate-module tests use `module { source = "./modules/kind-cluster" }` or the controller source. These paths resolve from the root configuration. Initialization includes `-test-directory=test` to install test modules. The runner copies only `.tf` files from child modules and fixture directories, not their local `.terraform` directories. It keeps the existing provider lock selections.
+
+All 44 mocked plans passed with Terraform 1.15.9 during the module refactor. This is new plan-only evidence, not a live acceptance result. The host shared provider cache contained unusable symlinks; the successful check used a command-local fresh cache with `TF_PLUGIN_CACHE_DIR=$(mktemp -d) bash test/test_plan.sh`. No global Terraform configuration changed.
+
+The suite cannot prove real Kubernetes startup, application image loading, or replacement cleanup.
 
 ## Isolated cluster acceptance
 
@@ -55,14 +66,14 @@ RUN_CLUSTER_TESTS=1 bash test/test_kubeadm_patches.sh
 RUN_CLUSTER_TESTS=1 bash test/test_admission_control.sh
 ```
 
-The shared helper copies root Terraform configuration and the lockfile into a temporary test root. It does not copy user tfvars or root state. Each run uses separate state, a unique cluster name, and a dedicated kubeconfig with an absolute path. It uses no static host port mappings. Kubernetes calls target the canonical context explicitly. Do not adapt the scripts to apply against your active root state.
+The shared helper copies root Terraform configuration, child-module `.tf` files, and the lockfile into a temporary test root. It does not copy user tfvars or root state. Each run uses separate state, a unique cluster name, and a dedicated kubeconfig with an absolute path. It uses no static host port mappings. Kubernetes calls target the canonical context explicitly. Do not adapt the scripts to apply against your active root state.
 
 The upgrade scenario checks:
 
 - Kubernetes server and kubelet v1.37.0, Ready nodes, and an empty second plan
-- Canonical context and compatible short-name alias, with an unrelated context selected
+- Canonical provider context, with an unrelated context selected
 - A uniquely tagged local application image running with `imagePullPolicy: Never` on every node
-- The same application image checks after replacement of `kind_cluster.default` under the same name
+- The same application image checks after replacement of `module.cluster.kind_cluster.default` under the same name
 - Opt-in GenericWorkload scheduling API discovery under `scheduling.k8s.io/v1beta1`
 
 The patch tests check node labels and the API-server admission configuration. Kubeadm v1beta4 extra arguments use name/value lists. The admission test explicitly enables `ManifestBasedAdmissionControlConfig` to exercise gate forwarding even though the gate is beta/default-on in Kubernetes 1.37.
@@ -102,7 +113,9 @@ The direct Gateway fixture in `test/kustomize/gateway` and Service fixture in `t
 
 Direct proxy container IPs might not be reachable on your platform. Use an actual discovered published host port only when the selected controller mode supports one. Static Kind control-plane mappings do not expose Envoy proxies. This configuration sets neither `--enable-lb-port-mapping` nor `--enable-lb-tunnel`. Setting either flag, even to false, disables upstream automatic connectivity detection. The socket mount alone does not supply the host interface access needed for tunnel mode.
 
-## Recorded live acceptance result
+## Historical live acceptance result (before module split)
+
+These results were recorded against the former flat resource layout. The refactored live scripts have not been run against real infrastructure. They now use `module.cluster` state addresses, apply feature/runtime maps without enable flags, and preserve the cluster name when enabling the controller. The `RUN_CLUSTER_TESTS` guards are unchanged.
 
 The Gateway proxy restart failure remains unresolved and [issue #3 remains open](https://github.com/nmdra/kind-cluster-terraform/issues/3). Missing routes after the Docker Gateway proxy restart are a suspected explanation, not a proven specific root cause. The networking suite keeps its failure assertion. This upgrade implements no workaround and includes no custom controller image.
 

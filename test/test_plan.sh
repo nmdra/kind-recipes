@@ -9,7 +9,15 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/kind-plan.XXXXXXXX")
 trap 'rm -rf -- "$TEST_ROOT"' EXIT
 cp "$ROOT"/*.tf "$ROOT/.terraform.lock.hcl" "$TEST_ROOT/"
+for module in "$ROOT"/modules/*; do
+  mkdir -p "$TEST_ROOT/modules/$(basename "$module")"
+  cp "$module"/*.tf "$TEST_ROOT/modules/$(basename "$module")/"
+done
 mkdir "$TEST_ROOT/test"
-cp "$ROOT/test/upgrade.tftest.hcl" "$TEST_ROOT/test/"
-terraform -chdir="$TEST_ROOT" init -backend=false -input=false -lockfile=readonly -no-color
-terraform -chdir="$TEST_ROOT" test -test-directory=test -filter=test/upgrade.tftest.hcl -no-color
+cp "$ROOT"/test/*.tftest.hcl "$TEST_ROOT/test/"
+for fixture in "$ROOT"/test/fixtures/*; do
+  mkdir -p "$TEST_ROOT/test/fixtures/$(basename "$fixture")"
+  cp "$fixture"/*.tf "$TEST_ROOT/test/fixtures/$(basename "$fixture")/"
+done
+terraform -chdir="$TEST_ROOT" init -test-directory=test -backend=false -input=false -lockfile=readonly -no-color
+terraform -chdir="$TEST_ROOT" test -test-directory=test -no-color

@@ -94,7 +94,6 @@ check_baseline() {
   kube config set-context unrelated --cluster=unrelated --user=unrelated >/dev/null
   kube config use-context unrelated >/dev/null
   kube get nodes >/dev/null
-  kube --context="$CLUSTER_NAME" get nodes >/dev/null
   kube get --raw /apis/scheduling.k8s.io/v1beta1 | jq -e '
     [.resources[].name] | index("workloads") != null and index("podgroups") != null' >/dev/null
   assert_empty_plan
@@ -228,10 +227,7 @@ EOF
   if docker container inspect cloud-provider-kind >/dev/null 2>&1; then fail 'Controller appeared during baseline tests; refusing takeover.'; fi
   [[ -z $(docker ps -a --filter label=io.x-k8s.kind.cluster --format '{{.Label "io.x-k8s.kind.cluster"}}' | grep -vxF "$CLUSTER_NAME" || true) ]] || fail 'An unrelated Kind cluster appeared during baseline tests.'
   docker ps -aq --no-trunc >"$TEST_ROOT/network-before-ids"
-  # The preserved root naming rule adds -ing when networking is enabled. This
-  # is separate from the same-name replacement acceptance performed above.
-  CLUSTER_NAME="$CLUSTER_NAME-ing"
-  export CLUSTER_CONTEXT="kind-$CLUSTER_NAME"
+  # Enabling the shared controller must preserve the existing cluster name.
   # Arm cleanup before apply or make, including partial failures.
   NETWORK_STARTED=1
   : >"$TEST_ROOT/proxy-ids"
@@ -325,25 +321,23 @@ IMAGE_CREATED=1
 docker build -t "$LOCAL_IMAGE" "$TEST_ROOT/image"
 printf 'local_images = ["%s"]\n' "$LOCAL_IMAGE" >"$TEST_ROOT/images.auto.tfvars"
 cat >"$TEST_ROOT/scheduling.auto.tfvars" <<'EOF'
-enable_feature_gates = true
 feature_gates = { GenericWorkload = true }
-enable_runtime_config = true
 runtime_config = { "scheduling.k8s.io/v1beta1" = "true" }
 EOF
 init_test
 apply_test
 check_baseline
 check_local_image
-original_random_name=$(tf show -json | jq -r '.values.root_module.resources[] | select(.address == "random_pet.cluster") | .values.id')
+original_random_name=$(tf show -json | jq -r '.values.root_module.child_modules[] | select(.address == "module.cluster") | .resources[] | select(.address == "module.cluster.random_pet.cluster") | .values.id')
 original_node_id=$(docker inspect "$CLUSTER_NAME-control-plane" --format '{{.Id}}')
-original_cluster_id=$(tf show -json | jq -r '.values.root_module.resources[] | select(.address == "kind_cluster.default") | .values.id')
-apply_test -replace=kind_cluster.default
-new_cluster_id=$(tf show -json | jq -r '.values.root_module.resources[] | select(.address == "kind_cluster.default") | .values.id')
+original_cluster_id=$(tf show -json | jq -r '.values.root_module.child_modules[] | select(.address == "module.cluster") | .resources[] | select(.address == "module.cluster.kind_cluster.default") | .values.id')
+apply_test -replace=module.cluster.kind_cluster.default
+new_cluster_id=$(tf show -json | jq -r '.values.root_module.child_modules[] | select(.address == "module.cluster") | .resources[] | select(.address == "module.cluster.kind_cluster.default") | .values.id')
 # The provider may use the stable cluster name as its ID. Record both for diagnostics, not as a replacement assertion.
 printf 'before=%s\nafter=%s\n' "$original_cluster_id" "$new_cluster_id" >"$TEST_ROOT/replacement-ids.log"
 [[ $(docker inspect "$CLUSTER_NAME-control-plane" --format '{{.Id}}') != "$original_node_id" ]] || fail 'Control-plane container did not change after replacement.'
 check_baseline
 check_local_image
 if [[ "${TEST_INGRESS:-0}" == 1 ]]; then network_tests; fi
-[[ $(tf show -json | jq -r '.values.root_module.resources[] | select(.address == "random_pet.cluster") | .values.id') == "$original_random_name" ]] || fail 'random_pet.cluster rotated during acceptance.'
+[[ $(tf show -json | jq -r '.values.root_module.child_modules[] | select(.address == "module.cluster") | .resources[] | select(.address == "module.cluster.random_pet.cluster") | .values.id') == "$original_random_name" ]] || fail 'random_pet.cluster rotated during acceptance.'
 printf 'Upgrade acceptance checks passed. EXIT cleanup will destroy only this test root.\n'

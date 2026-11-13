@@ -22,7 +22,6 @@ plugins:
 EOF
 cat >"$TEST_ROOT/admission.auto.tfvars" <<EOF
 # Beta and default-on in 1.37; explicit true also tests feature-gate forwarding.
-enable_feature_gates = true
 feature_gates = { ManifestBasedAdmissionControlConfig = true }
 extra_mounts = [{
   host_path = "$TEST_ROOT/admission"

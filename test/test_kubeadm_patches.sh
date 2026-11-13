@@ -6,9 +6,7 @@ source "$(dirname "$0")/helpers.sh"
 setup_test
 require_command jq
 cat >"$TEST_ROOT/patches.auto.tfvars" <<'EOF'
-enable_feature_gates = true
 feature_gates = { GenericWorkload = true }
-enable_runtime_config = true
 runtime_config = { "scheduling.k8s.io/v1beta1" = "true" }
 kubeadm_config_patches = [
   <<-EOT

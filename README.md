@@ -1,186 +1,178 @@
 # kind-cluster-terraform
 
-This Terraform configuration manages one local Kind (Kubernetes in Docker) cluster. Use this project for development and testing, not for production workloads.
+Reusable Terraform modules for local Kind (Kubernetes in Docker) development clusters. The repository root is a runnable single-cluster wrapper. This project is for development and testing, not production workloads.
 
-You can enable Ingress, Gateway API, and LoadBalancer support with **cloud-provider-kind**. It runs as a Docker container next to the cluster. No third-party Ingress controller is required for the bundled Ingress workflow.
+**Breaking layout change:** resources now live in child modules. Existing state is **not safe for a blind apply**. There are no compatibility shims, moved blocks, or supported automatic state migration. Back up workloads and data, then use the prior configuration to destroy an approved disposable cluster before starting with fresh state. Expert, explicit state migration is outside the supported procedure. See [replacement safety](docs/user-guide.md#upgrade-or-replace-a-cluster).
 
-## Features
+## Choose a module
 
-- Configurable control-plane and worker counts, including HA configurations
-- Digest-pinned Kubernetes v1.37.0 node image, with support for custom tagged node images
-- Optional Kubernetes feature gates, runtime configuration, kubeadm patches, and host mounts
-- Optional loading of local application images onto cluster nodes
-- Cluster names generated with `random_pet`, or an explicit name
-- Canonical context output for kubectl, with a compatible short-name alias
-- Optional cloud-provider-kind v0.12.0 with a selectable Gateway channel
-
-## How It Works
-
-- Terraform manages one cluster. If `kind_cluster_name` is empty, Terraform generates a random name.
-- Ingress and LoadBalancer support are off by default. If `enable_ingress_lb=true`, Terraform adds the suffix `-ing` to the name and starts cloud-provider-kind.
-- The default Gateway channel is `standard`. The controller installs Gateway CRDs and provides Ingress-to-Gateway translation. The `disabled` channel also disables bundled Ingress, but not LoadBalancer Services.
-- Cluster creation selects the short-name alias for kubectl compatibility. `cluster_context` reports the provider's canonical context, normally `kind-<cluster_name>`. Repository automation explicitly uses this output and `kubeconfig_path`. It does not use the current context.
-- Cluster destruction removes this cluster and its kubeconfig entries, including the short-name alias. It does not restore a previously selected context.
-
-**Controller scope:** cloud-provider-kind watches all Kind clusters on the Docker daemon, not only this Terraform cluster. Its fixed container name also prevents each independent copy of this configuration from owning a controller on the same daemon. The socket mount gives the controller access to the host Docker daemon. Use a disposable Docker environment for networking acceptance tests.
-
-## Documentation
-
-| Guide | Use it for |
+| Entry point | Responsibility |
 | --- | --- |
-| [Full user guide](docs/user-guide.md) | Prerequisites, first cluster, explicit contexts, configuration, application image loading, networking, upgrades, troubleshooting, and cleanup |
-| [Test guide](test/README.md) | Static checks, isolated cluster tests, host-wide networking tests, diagnostic files, and recorded live results |
-| [Configuration example](terraform.tfvars.example) | Input examples, opt-in scheduling, kubeadm patches, and mounts |
-| [Known Gateway issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3) | Unresolved Gateway proxy restart recovery failure and criteria for follow-up work |
+| [`modules/kind-cluster`](modules/kind-cluster) | One Kind cluster, optional local image loads, and resource-derived outputs. Requires Kind and Random providers. |
+| [`modules/cloud-provider-kind`](modules/cloud-provider-kind) | One daemon-wide cloud-provider-kind controller. Requires only the Docker provider. |
+| Repository root | Configures providers, calls `module.cluster`, and optionally calls counted `module.cloud_provider` after the cluster. |
 
-## Usage
+Child modules declare provider requirements but contain **no provider configuration blocks**. Configure providers in your calling root. There is no custom `local-exec` kubeconfig manipulation or short-name alias switching. The Kind provider can modify its dedicated kubeconfig during resource operations. Use the resource-derived canonical context explicitly.
 
-**For a new checkout with no existing state**, start with the [first-cluster walkthrough](docs/user-guide.md#create-your-first-cluster). If this checkout already manages a cluster, use the [upgrade procedure](docs/user-guide.md#upgrade-or-replace-a-cluster) instead.
+### Reuse the cluster module
 
-Install the tools in [Requirements](#requirements). Only if no private variables file exists, copy [`terraform.tfvars.example`](./terraform.tfvars.example). Then edit the copy before you create a plan:
+From a separate Terraform root, use the Git subdirectory source below. For reproducible use, append `?ref=<reviewed-release-tag>` after selecting a published release. Do not assume that an example tag already exists.
+
+```hcl
+terraform {
+  required_version = "~> 1.15.0"
+  required_providers {
+    kind = {
+      source  = "tehcyx/kind"
+      version = "~> 0.13.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.9.1"
+    }
+  }
+}
+
+provider "kind" {}
+provider "random" {}
+
+module "cluster" {
+  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster"
+
+  kind_cluster_name        = "dev"
+  kind_cluster_config_path = pathexpand("~/.kube/kind-dev")
+  worker_node_count        = 1
+}
+
+output "cluster_context" {
+  value = module.cluster.cluster_context
+}
+output "kubeconfig_path" {
+  value = module.cluster.kubeconfig_path
+}
+```
+
+Each instance requires a **nonblank, dedicated kubeconfig file**. Use distinct cluster names and paths for multiple instances. Validation rejects blank paths but cannot prove ownership or prevent two callers from choosing the same file. Never use a shared personal kubeconfig as the module's dedicated file.
+
+Examples: [basic](examples/basic), [multi-cluster](examples/multi-cluster), [networking](examples/networking), and [local-images](examples/local-images). These are independent Terraform roots. Each has its own state and must use its own kubeconfig paths.
+
+### Add the optional controller
+
+The controller is separate because it watches **all Kind clusters on one Docker daemon**. Deploy at most one controller module instance per daemon, not one per cluster. Separate state does not isolate its access. The container name is fixed as `cloud-provider-kind`.
+
+```hcl
+# Add kreuzwerker/docker ~> 4.6.0 to required_providers in this root.
+provider "docker" {
+  host = "unix:///var/run/docker.sock"
+}
+
+module "cloud_provider" {
+  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/cloud-provider-kind"
+
+  docker_socket_path = "/var/run/docker.sock"
+  depends_on         = [module.cluster]
+}
+```
+
+The module owns uncounted `docker_image.cloud_provider` and `docker_container.cloud_provider` resources. `docker_socket_path` controls the host socket mount. It does not configure the Docker provider endpoint or the Kind provider endpoint. Socket access gives broad control over the daemon and host. Use a trusted, disposable Docker environment for networking acceptance.
+
+## Run the root wrapper
+
+Use this procedure only for a fresh checkout/state. For old state, follow the breaking-change procedure first. Install [the required tools](#requirements), then:
 
 ```bash
 if [ ! -e terraform.tfvars ]; then
   cp terraform.tfvars.example terraform.tfvars
 fi
-# Edit terraform.tfvars. Prefer a dedicated kubeconfig for this cluster.
+# Review and edit terraform.tfvars. Do not overwrite an existing private file.
+mkdir -p "$HOME/.kube"
 terraform init -lockfile=readonly
 terraform validate
 make test-plan
 terraform plan
-# After reviewing and approving the infrastructure change:
+# Only after reviewing and approving the new plan:
 terraform apply
 make status
 ```
 
-`terraform apply` asks for approval of its new plan. **`make up` and `make down` use automatic approval.** Do not use them to bypass review of a replacement or destruction plan. If you enable or disable `enable_ingress_lb`, Terraform adds or removes the `-ing` name suffix and replaces the cluster.
+Root defaults create one control-plane node and one worker, use `~/.kube/kind-terraform`, and disable the controller. `ingress_port_mappings = []` reserves no static host ports. `enable_ingress_lb` controls counted `module.cloud_provider`, which depends on `module.cluster`. **Enabling the controller alone no longer adds `-ing` to the cluster name and causes no name-driven cluster replacement.** Changes to node settings, including static port mappings, can still replace the cluster.
 
-### Command reference
+`terraform apply` asks for approval of a fresh plan. **`make up` and `make down` auto-approve** and can replace or destroy infrastructure. Do not use these targets to bypass review. Make overrides apply only to that invocation. Save recurring settings in private tfvars.
 
 | Command | Effect |
 | --- | --- |
-| `make help` | List convenience targets |
-| `make init` | Initialize providers without creating a cluster |
-| `make status` | Read state outputs, Docker status, and cluster nodes in the explicit context |
-| `make test-plan` | Run 22 mocked plan tests without private tfvars or existing state |
-| `make lint` | Run formatting checks, Terraform validation, and TFLint |
-| `make format` | Rewrite Terraform formatting. Review the diff afterward |
-| `make up` | Apply with automatic approval. Can create or replace the cluster |
-| `make test` | Apply httpbin fixtures to `default` in the state-selected development cluster and check Ingress |
-| `make clean-test` | Delete those development-cluster fixtures |
-| `make test-upgrade` | Create, replace, and destroy a disposable cluster. Requires explicit approval and `RUN_CLUSTER_TESTS=1` |
-| `make down` | Destroy the state-managed cluster with automatic approval |
+| `make help` | List targets |
+| `make status` | Inspect root outputs and the explicitly selected cluster |
+| `make test-plan` | Mocked plans without private tfvars or live infrastructure |
+| `make lint` | Formatting, validation, and TFLint |
+| `make format` | Rewrite Terraform formatting; review the diff |
+| `make test` / `make clean-test` | Apply/delete httpbin fixtures in the root-state development cluster |
+| `make test-upgrade` | Create, replace, and destroy disposable infrastructure; requires approval and `RUN_CLUSTER_TESTS=1` |
+| `make up` / `make down` | Auto-approved root apply/destroy |
 
-Make overrides such as `WORKER_NODE_COUNT=2` affect only that invocation. Save recurring choices in `terraform.tfvars` and review the same values in the plan. Networking tests require additional opt-ins and daemon isolation. Before you run these tests, see the test guide.
+Networking acceptance needs separate approval and daemon isolation. The [test guide](test/README.md) defines side effects and gates. Commands shown here are instructions, not evidence of a new live acceptance run.
 
-Core acceptance passed. The Gateway proxy restart HTTP check still blocks full networking acceptance. [issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3) tracks this failure. The assertion is not skipped. This project includes no workaround or custom controller image.
+## Cluster inputs
 
-### Custom node images
+The child and root share these names and defaults, except for the required child kubeconfig path.
 
-A **node image** contains Kubernetes and the node runtime. It is not an application image. The published default is:
+| Input | Type | Default / behavior |
+| --- | --- | --- |
+| `kind_cluster_name` | `string` | `""` generates a random name; an explicit name is never suffixed with `-ing` |
+| `kind_cluster_node_image` | `string` | Digest-pinned Kubernetes v1.37.0 image below |
+| `kind_cluster_config_path` | `string` | **Required in child**, nonblank and dedicated per instance; root defaults to `"~/.kube/kind-terraform"` |
+| `control_plane_node_count` | `number` | `1`; whole number ≥ 1; use 3+ for development HA |
+| `worker_node_count` | `number` | `1`; whole number ≥ 0 |
+| `local_images` | `set(string)` | `[]`; nonblank application images already in local Docker |
+| `feature_gates` | `map(bool)` | `{}`; applied directly |
+| `runtime_config` | `map(string)` | `{}`; applied directly |
+| `kubeadm_config_patches` | `list(string)` | `[]`; kubeadm YAML patches for all nodes |
+| `extra_mounts` | `list(object)` | `[]`; `host_path`, `container_path`, optional `read_only` (false), `propagation`, `selinux_relabel` |
+| `ingress_port_mappings` | `list(object)` | `[]`; opt-in first-control-plane mappings with `container_port`, `host_port`, `protocol` |
+
+`enable_feature_gates` and `enable_runtime_config` are removed. Nonempty maps apply without enable flags. Empty maps mean no custom settings. Counts and ports must be whole numbers. Ports must be 1–65535; protocols accept TCP/UDP case-insensitively and are normalized to uppercase. Host port/protocol pairs must be unique.
+
+Node image references require a tag and can include a registry port and an optional SHA-256 digest with 64 hexadecimal digits. The default is:
 
 ```text
 kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 ```
 
-For a local release-binary build, use the host Kind CLI v0.33.0:
+Kubeadm patches use `kubeadm.k8s.io/v1beta4` name/value lists for extra arguments. Mounts expose host files to nodes; prefer read-only mounts. These settings are creation-time configuration, not in-place Kubernetes upgrades. See the [user guide](docs/user-guide.md#configure-kubernetes).
+
+## Controller and root-only inputs
+
+| Scope | Input | Default / behavior |
+| --- | --- | --- |
+| Controller child and root | `cloud_provider_kind_image` | `registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0`; nonblank |
+| Controller child and root | `cloud_provider_kind_gateway_channel` | `standard`; also accepts `experimental` or `disabled` |
+| Controller child only | `docker_socket_path` | `/var/run/docker.sock`; host socket mounted into the controller |
+| Root only | `enable_ingress_lb` | `false`; controls whether to instantiate the controller child |
+| Root only | `docker_host` | `unix:///var/run/docker.sock`; configures the root Docker provider only |
+
+The standard channel enables Gateway API and bundled Ingress-to-Gateway translation. The experimental channel adds experimental resources/features. The disabled channel disables bundled Gateway/Ingress, but not LoadBalancer Services. No third-party Ingress controller is needed for the bundled workflow.
+
+The modules do not provide general remote-Docker support. The Kind endpoint, Docker provider endpoint, and mounted socket are distinct concerns. Changing `docker_host` does not configure Kind or make the controller socket match that endpoint.
+
+## Local application images
+
+Build images in the same local Docker daemon before apply. Loading does not pull missing images. Use immutable, versioned tags, then set `local_images = ["myapp:dev-001"]`. Use `imagePullPolicy: Never` for strictly local workloads or `IfNotPresent` when registry fallback is intended.
+
+Images load onto all nodes and reload after cluster replacement. Removing a load resource does not unload the image. Provider refresh accepts presence on any one node and does not compare a rebuilt local image ID. It is not full image drift reconciliation.
+
+For an intentional reload of an already configured mutable tag in the root wrapper:
 
 ```bash
-make build-node-image KUBERNETES_VERSION=v1.37.0 IMAGE_NAME=kindest/node:v1.37.0-local
-terraform plan -var='kind_cluster_node_image=kindest/node:v1.37.0-local'
-# After approving cluster replacement:
-make up KIND_CLUSTER_NODE_IMAGE=kindest/node:v1.37.0-local
+terraform plan -replace='module.cluster.kind_load.local_images["myapp:dev"]'
+# After approval, review the fresh apply plan:
+terraform apply -replace='module.cluster.kind_load.local_images["myapp:dev"]'
 ```
 
-A local build uses a tag, not the published node image digest. The Kind provider embeds Kind v0.33.0. It does not execute the host Kind CLI. Updating that executable alone does not upgrade the provider.
+Use your caller's module address if different. Restart affected pods separately. See the [application walkthrough](docs/user-guide.md#load-local-application-images).
 
-### Local application images
+## Outputs and explicit context
 
-`local_images` is a `set(string)` and defaults to `[]`. Before you apply, build application images in the same local Docker daemon that supplies the Kind nodes. Loading does not pull missing application images.
-
-```bash
-docker build -t myapp:dev-001 /absolute/path/to/myapp
-terraform plan -var='local_images=["myapp:dev-001"]'
-# After approval, apply with the same input:
-terraform apply -var='local_images=["myapp:dev-001"]'
-```
-
-For recurring use, set `local_images` in `terraform.tfvars` instead of using a one-time CLI override. See the [application image walkthrough](docs/user-guide.md#load-local-application-images), which includes workload pull policies.
-
-Use versioned, immutable tags for normal workflows. Use `imagePullPolicy: Never` or `IfNotPresent` in local workloads as appropriate. Terraform loads each application image onto all nodes and reloads it after cluster replacement. Removing a load resource does not unload the application image from nodes. Provider refresh accepts an application image that is present on any one node. It does not compare a rebuilt local application image ID. Thus, provider refresh does not provide full application image drift reconciliation.
-
-For an intentional reload of a rebuilt tag already listed in `local_images`:
-
-```bash
-terraform apply -replace='kind_load.local_images["myapp:dev"]'
-```
-
-Restart or recreate the affected pods separately so they use the new application image.
-
-### Kubernetes configuration
-
-`kubeadm_config_patches` applies kubeadm YAML patches to nodes. Use `kubeadm.k8s.io/v1beta4` and name/value lists for extra arguments, as shown in the example. `extra_mounts` mounts host paths into nodes. Where possible, use read-only mounts. These settings apply when you create the cluster. They do not provide in-place upgrades.
-
-For the opt-in scheduling profile, enable `GenericWorkload=true` and `scheduling.k8s.io/v1beta1=true` through the two enable flags. Kubernetes 1.37 does not include the old `GangScheduling` gate or serve the old scheduling v1alpha1 API. `OpportunisticBatching` is beta and enabled by default. Thus, the example does not repeat it.
-
-## Inputs
-
-| Name | Description | Type | Default |
-|------|-------------|------|---------|
-| `kind_cluster_name` | Cluster name. If empty, generate a random name | `string` | `""` |
-| `kind_cluster_node_image` | Tagged node image, optionally pinned with a SHA-256 digest | `string` | Digest-pinned v1.37.0 image shown above |
-| `kind_cluster_config_path` | Kubeconfig file location | `string` | `"~/.kube/config"` |
-| `worker_node_count` | Worker node count, at least 0 | `number` | `1` |
-| `control_plane_node_count` | Control-plane node count, at least 1. For HA, use 3+ | `number` | `1` |
-| `local_images` | Application images already present in local Docker for loading onto nodes | `set(string)` | `[]` |
-| `enable_feature_gates` | Apply `feature_gates` | `bool` | `false` |
-| `feature_gates` | Feature gate values | `map(bool)` | `{}` |
-| `enable_runtime_config` | Apply `runtime_config` | `bool` | `false` |
-| `runtime_config` | API runtime configuration | `map(string)` | `{}` |
-| `kubeadm_config_patches` | kubeadm YAML patches | `list(string)` | `[]` |
-| `extra_mounts` | Host-to-node mounts with optional read-only, propagation, and SELinux settings | `list(object)` | `[]` |
-| `enable_ingress_lb` | Start cloud-provider-kind | `bool` | `false` |
-| `cloud_provider_kind_image` | Controller image | `string` | `"registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0"` |
-| `cloud_provider_kind_gateway_channel` | `standard`, `experimental`, or `disabled`. The disabled channel also skips bundled Ingress | `string` | `"standard"` |
-| `ingress_port_mappings` | Port mappings for the first control-plane node. These do not expose the Envoy proxy | `list(object)` | TCP 80→30082 and 443→30443 |
-| `docker_host` | Docker provider endpoint. Does not provide general remote-Docker support | `string` | `"unix:///var/run/docker.sock"` |
-
-### Input Verification
-
-- Node images require a tag. Validation supports registry hosts with ports and an optional `@sha256:` followed by 64 hexadecimal digits. It rejects whitespace, empty tags, and malformed digests.
-- Local application image entries and controller image strings must not be blank.
-- The Gateway channel must be one of the three values above.
-- Validation checks node counts and port ranges. Port protocols must be TCP or UDP.
-
-## cloud-provider-kind capabilities and limits
-
-| Capability | Adoption in this upgrade |
-|------------|--------------------------|
-| LoadBalancer Services | Retains the existing capability. An optional smoke test checks traffic after port additions. v0.12.0 recreation applies when ports are published on the host |
-| Gateway/HTTPRoute | Retains the existing capability, which is not new in v0.12.0. Retains the standard channel with a separate smoke test |
-| Gateway API v1.6.1 conformance and supportedFeatures reporting | Includes v0.12.0 upstream improvements. Does not claim project-level conformance certification |
-| Ingress-to-Gateway translation | Retains the existing bundled workflow. The controller installs CRDs and generates Gateway/HTTPRoute resources |
-| Added Service ports / Gateway listeners | Optional checks cover added ports. Published host ports require proxy recreation. Direct networking can update in place. This does not guarantee arbitrary port removal or mutation |
-| WebSocket and runtime detection fixes, version command | Inherits these from v0.11.x. Does not add non-Docker runtime support to this project |
-| ExternalAuth HTTPRoute filter | Requires opt-in and the experimental channel. Uses upstream fail-closed behavior. Authorization deployments remain outside acceptance scope |
-| Envoy template overrides | Documents advanced follow-up work through upstream `--loadbalancer-config-dir` and `dump-loadbalancer-templates DIR`. Adds no template mount or input here |
-| Linux tunnel and host port mapping | Documents follow-up work only. Makes no automatic privilege or host-network changes |
-
-Live core-cluster acceptance passed. Ingress, LoadBalancer added-port traffic, and Gateway added-listener traffic also passed. Gateway proxy restart recovery failed its HTTP check. [issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3) still blocks full networking acceptance. See [the live test result](test/README.md#recorded-live-acceptance-result) for scope and limits.
-
-Ingress translation can differ from other controllers, particularly in wildcard-host matching and shared namespace TLS/listener behavior. Before you move existing Ingress rules, review [upstream translation semantics](https://github.com/kubernetes-sigs/cloud-provider-kind/blob/v0.12.0/pkg/ingress/README.md).
-
-By default, this configuration passes no connectivity override. Upstream selects connectivity automatically. If you explicitly set **either** `--enable-lb-port-mapping` or `--enable-lb-tunnel`, **even to false**, you disable automatic detection. The controller's socket mount alone does not prove access to the host interfaces that Linux tunnel mode needs. This configuration does not expose these flags or add privileges. Static Kind control-plane port mappings do not expose the controller's Envoy proxy containers. Direct container IP reachability depends on the host platform. Where supported, use only an actual published host port that you have discovered.
-
-## Outputs
-
-| Name | Description |
-|------|-------------|
-| `kubeconfig_path` | Expanded kubeconfig file path |
-| `cluster_name` | Kind cluster name |
-| `cluster_context` | Canonical context for kubectl, as reported by the provider |
-
-To select the cluster explicitly for manual commands:
+The cluster child exposes `cluster_name`, `cluster_context`, and `kubeconfig_path`. The root forwards them. All three derive from the managed cluster resource. `cluster_context` is the provider's canonical context, normally `kind-<name>`, not a custom alias. `kubeconfig_path` is the expanded resource path.
 
 ```bash
 KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path) &&
@@ -188,37 +180,41 @@ CLUSTER_CONTEXT=$(terraform output -raw cluster_context) &&
 kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" get nodes
 ```
 
+Do not rely on current-context. The provider may change the dedicated file during create/delete; this project does not switch aliases or restore a previous current-context.
+
+## Networking limits and known issue
+
+**Full networking acceptance remains blocked by [Gateway issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3).** Historical tests passed core cluster behavior, Ingress HTTP, LoadBalancer added-port traffic, and Gateway added-listener traffic. Gateway proxy restart HTTP recovery failed. These are historical results, not new module-layout live acceptance. The failing assertion remains; no custom image or workaround is provided.
+
+Upstream chooses connectivity automatically. Explicitly setting either `--enable-lb-port-mapping` or `--enable-lb-tunnel`, even to false, disables automatic detection. This project exposes neither flag and adds no tunnel privileges. A socket mount does not prove access to required host interfaces. Static Kind node mappings do **not** expose Envoy proxies. Use a discovered published host port only when the selected mode supplies one. Direct container IP reachability varies by platform.
+
+Ingress translation can differ from other controllers in wildcard-host and shared namespace TLS/listener behavior. See [tagged translation semantics](https://github.com/kubernetes-sigs/cloud-provider-kind/blob/v0.12.0/pkg/ingress/README.md). Gateway status alone does not prove HTTP recovery. Experimental ExternalAuth, custom Envoy templates, arbitrary port mutation, tunnel activation, and non-Docker runtimes are not accepted capabilities of this project.
+
 ## Requirements
 
-| Name | Version |
-|------|---------|
-| Terraform | `~> 1.15.0` (unchanged) |
-| [kind provider](https://registry.terraform.io/providers/tehcyx/kind) | `~> 0.13.0` |
-| [docker provider](https://registry.terraform.io/providers/kreuzwerker/docker) | `~> 4.6.0` |
-| [random provider](https://registry.terraform.io/providers/hashicorp/random) | `~> 3.9.1` |
+| Component | Retained constraint / target |
+| --- | --- |
+| Terraform | `~> 1.15.0` |
+| Kind provider | `~> 0.13.0` |
+| Docker provider | `~> 4.6.0` |
+| Random provider | `~> 3.9.1` |
+| Kubernetes node image | v1.37.0 |
+| kubectl | 1.37 target |
+| Host Kind CLI | v0.33.0 for custom image builds and tooling |
 
-The upgrade targets exact lock selections 0.13.0, 4.6.0, and 3.9.1. Install Docker, Terraform 1.15.x, and kubectl. kubectl 1.37 is the acceptance target for this Kubernetes 1.37 configuration. It is not a test result from this upgrade. Use host Kind CLI v0.33.0 for custom node image builds and test tooling. Provider build toolchain versions do not require a local Go installation.
+Constraints are intentionally unchanged because only installed selections were tested. This is not a broad compatibility claim. The provider embeds Kind v0.33.0 and does not execute the host CLI. Updating the host CLI alone does not upgrade it. The node image publishes amd64/arm64 images; that is not evidence of live tests on both architectures. Remote daemons, rootless networking, and other host platforms are unverified. See [compatibility and historical evidence](docs/compatibility.md).
 
-The default configuration assumes a local Docker daemon with the standard socket available to cloud-provider-kind. The published node image supports amd64 and arm64 on matching host platforms. This upgrade does not verify other host platforms, remote daemons, or rootless networking.
+## Safety and further documentation
 
-## Migration and rollback
+Cluster replacement destroys workloads and node-local data. Terraform state backups do not back up Kubernetes data. Back up manifests, Helm values, and persistent data outside the cluster before approved replacement or destruction. State, kubeconfig, plans, tfvars, and diagnostic exports can contain credentials. Store them outside Git in access-controlled durable storage.
 
-**Changing the node image destroys and replaces the cluster. Kubernetes workloads and node-local data do not survive replacement.** Provider upgrades can also affect the plan. Do not run `make up` against existing state until you review the changes. This command uses automatic approval.
+Reverting Git or restoring state does not restore deleted workloads or provide an in-place Kubernetes downgrade. Do not use Docker prune, blanket container removal, or another checkout's state as cleanup.
 
-Local `terraform.tfvars`, `*.auto.tfvars`, and command-line values override the new defaults. Before you create a plan, review existing image, feature-gate, and runtime-config overrides. This upgrade does not rewrite private configuration files.
-
-1. Back up Terraform state and the kubeconfig file outside the repository. Use the [secure backup example](docs/user-guide.md#upgrade-or-replace-a-cluster) and durable storage. State, kubeconfig, and saved plans can contain credentials. Do not commit them.
-2. Export required workload manifests and back up persistent data outside Kind. A Terraform state backup is not a workload backup.
-3. Update the configuration and initialize the approved provider selections. Review `terraform plan`, including cluster and controller replacement and application image reloads. Check that an unchanged `random_pet.cluster` does not change the name unexpectedly.
-4. Obtain separate approval to destroy the existing development cluster. Only after data recovery steps are ready, apply the plan.
-5. Recreate the cluster, redeploy workloads, and verify versions, contexts, local application images, and any enabled networking.
-
-To roll back, select a previously tested provider/node image and recreate the cluster. Then restore workloads and data. Reverting Git or restoring Terraform state does not restore deleted workloads. Neither action provides an in-place Kubernetes downgrade.
-
-## Resources & References
-
-- [Kind v0.33.0 node images](https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0)
-- [Terraform Kind Provider 0.13.0](https://registry.terraform.io/providers/tehcyx/kind/0.13.0/docs)
+- [User guide](docs/user-guide.md): first use, contexts, images, networking, replacement, and cleanup
+- [Compatibility](docs/compatibility.md): target matrix versus historical live results
+- [Release procedure](docs/releases.md): semantic versions, breaking releases, and reviewed tags
+- [Test guide](test/README.md): approvals, static checks, live tests, diagnostics, and historical evidence
+- [Root input example](terraform.tfvars.example)
+- [Kind v0.33.0](https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0)
+- [Kind provider 0.13.0](https://registry.terraform.io/providers/tehcyx/kind/0.13.0/docs)
 - [cloud-provider-kind v0.12.0](https://github.com/kubernetes-sigs/cloud-provider-kind/releases/tag/v0.12.0)
-- [Gateway and ExternalAuth documentation](https://github.com/kubernetes-sigs/cloud-provider-kind/blob/v0.12.0/docs/user/gateway/gatewayapi.md)
-- [kubectl version skew policy](https://kubernetes.io/releases/version-skew-policy/)
