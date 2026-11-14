@@ -1,0 +1,1 @@
+This read-only example configuration comes from the Docker host.

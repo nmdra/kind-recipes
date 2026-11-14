@@ -1,5 +1,5 @@
 module "cluster" {
-  source   = "../../modules/kind-cluster"
+  source   = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
   for_each = toset(["dev", "test"])
 
   kind_cluster_name        = "example-${each.key}"

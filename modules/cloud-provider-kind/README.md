@@ -1,10 +1,10 @@
 # Cloud-provider-kind controller module
 
-Creates one `docker_image.cloud_provider` and one `docker_container.cloud_provider`. Neither resource uses `count`. The container name is fixed as `cloud-provider-kind`, uses the `kind` network, and restarts on failure.
+This module creates one `docker_image.cloud_provider` and one `docker_container.cloud_provider`. Neither resource uses `count`. The container has the fixed name `cloud-provider-kind`. It uses the `kind` network and restarts on failure.
 
-**Singleton scope:** run at most one controller per local Docker daemon/Kind network. One controller can serve multiple Kind clusters. Do not instantiate this module once per cluster. The Kind network must exist first.
+**Singleton scope:** run at most one controller per local Docker daemon/Kind network. One shared controller can serve multiple Kind clusters. Do not create one instance of this module for each cluster. The Kind network must exist first.
 
-The calling root configures `kreuzwerker/docker`. There are no child provider blocks or provisioners. Module-level `depends_on`, `count`, and `for_each` are compatible, but multiple controller instances on the same daemon conflict. See `../../examples/networking` for cluster-before-controller ordering.
+The calling root configures `kreuzwerker/docker`. There are no child provider blocks or provisioners. This module supports module-level `depends_on`, `count`, and `for_each`. However, multiple controller instances on the same daemon conflict. See `../../examples/networking` for cluster-before-controller ordering.
 
 ## Inputs
 
@@ -18,8 +18,8 @@ All inputs have `nullable = false`. No outputs expose credentials.
 
 ## Local Docker and security
 
-Only local Docker is supported. Set the root Docker provider host to the same socket used by `docker_socket_path`. The host socket is mounted at `/var/run/docker.sock` inside the controller. Remote Docker hosts, SSH connections, and TCP endpoints are not supported by this module's socket-mount contract.
+This module supports only local Docker. Set the root Docker provider host to the same socket used by `docker_socket_path`. The module mounts the host socket at `/var/run/docker.sock` inside the controller. This socket mount does not support remote Docker hosts, SSH connections, or TCP endpoints.
 
-Access to the Docker socket grants broad control over the host. Run this only on a trusted development host. The controller is independent of cluster kubeconfig management. When composed with the Kind cluster module, kubeconfig provider side effects cannot be ruled out. Use dedicated kubeconfig paths and inspect ambient kubeconfig changes.
+Access to the Docker socket grants broad control over the host. Run this controller only on a trusted development host. The controller is independent of cluster kubeconfig management. If you use this module with the Kind cluster module, the provider can have kubeconfig side effects. Use a dedicated kubeconfig path for each cluster. Check for changes to ambient kubeconfig files.
 
 Terraform `~> 1.15.0`, Docker provider `~> 4.6.0`.

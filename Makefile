@@ -1,6 +1,5 @@
 # Default target
 .DEFAULT_GOAL := help
-REPO_ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
 # Optional variables that can be passed to override configurations
 # E.g. make up ENABLE_INGRESS_LB=true WORKER_NODE_COUNT=2
@@ -25,7 +24,7 @@ endif
 KUBERNETES_VERSION ?= v1.37.0
 IMAGE_NAME ?= kindest/node:$(KUBERNETES_VERSION)
 
-.PHONY: help init up down status test clean-test test-plan test-upgrade lint format build-node-image
+.PHONY: help init up down status lint format build-node-image
 
 help: ## Show this help message
 	@echo "Usage: make [target]"
@@ -66,39 +65,6 @@ status: ## Show cluster status using the context reported by Terraform
 	docker ps --filter name='^/cloud-provider-kind$$' --format '{{.Names}}: {{.Status}}'; \
 	echo "=== Kubernetes nodes ==="; \
 	kube get nodes
-
-test: ## Deploy httpbin and verify Ingress routing in the explicit cluster context
-	@set -eu; $(kube_target); \
-	diagnose() { \
-		kube get pods,service,ingress -n default || true; \
-		kube describe ingress httpbin -n default || true; \
-		kube get events -n default --sort-by=.lastTimestamp || true; \
-	}; \
-	trap 'code=$$?; if [ "$$code" -ne 0 ]; then diagnose; fi' EXIT; \
-	kube apply -n default -k "$(REPO_ROOT)/test/kustomize"; \
-	kube rollout status deployment/httpbin -n default --timeout=180s; \
-	attempt=1; \
-	while [ $$attempt -le 24 ]; do \
-		IP=$$(kube get ingress httpbin -n default -o jsonpath='{.status.loadBalancer.ingress[0].ip}'); \
-		if [ -n "$$IP" ]; then \
-			if RESPONSE=$$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 5 "http://$$IP/hostname") && \
-				printf '%s' "$$RESPONSE" | grep -q '"hostname"'; then \
-				printf 'Ingress passed: %s\n' "$$RESPONSE"; exit 0; \
-			fi; \
-		fi; \
-		sleep 5; attempt=$$((attempt + 1)); \
-	done; \
-	echo "Timed out waiting for the Ingress address or HTTP response." >&2; exit 1
-
-clean-test: ## Delete httpbin resources from the explicit cluster context
-	@set -eu; $(kube_target); \
-	kube delete -n default -k "$(REPO_ROOT)/test/kustomize" --ignore-not-found --wait=true --timeout=120s
-
-test-plan: ## Run isolated mock-provider plan tests without local tfvars or state
-	bash "$(REPO_ROOT)/test/test_plan.sh"
-
-test-upgrade: ## Run disposable cluster acceptance (requires RUN_CLUSTER_TESTS=1)
-	bash "$(REPO_ROOT)/test/test_upgrade.sh"
 
 lint: ## Run format check, validate, and tflint
 	@echo "Checking formatting (terraform fmt -check)..." \

@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add provider-free child modules for Kind clusters and the shared cloud-provider-kind controller
 - Add basic, multi-cluster, networking, and local application image examples
-- Add module composition tests, stricter input validation, and compatibility and release guidance
+- Add feature-gate, node-label, host-mount, HA, NodePort, single-node, and Kubernetes alpha/source-build examples with an example index
+- Add stricter input validation and compatibility and release guidance
 
 ### Changed
 
@@ -21,8 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Keep cluster names independent of controller enablement instead of adding `-ing`
 - Require callers of the cluster child module to supply a dedicated kubeconfig path
 - Manage the shared controller once per Docker daemon rather than once per cluster
+- Move the sample root variables file to `config/terraform.tfvars.example` and detailed input/output documentation to `docs/reference.md`
+- Source all example modules from Git subdirectories with `?ref=main` until a compatible release tag is published
 
 ### Removed
+
+- **Breaking:** Remove distributed test files and the Makefile `test`, `clean-test`, `test-plan`, and `test-upgrade` targets; local test files remain ignored
 
 - **Breaking:** Remove custom kubectl context aliases, automatic context switching, and shell-based kubeconfig cleanup
 - **Breaking:** Remove `enable_feature_gates` and `enable_runtime_config` inputs and their Makefile overrides
