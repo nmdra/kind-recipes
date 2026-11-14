@@ -37,6 +37,8 @@ Makefile            Root convenience commands
 
 Each recipe keeps its Terraform configuration in one annotated `main.tf`: version requirements, provider configurations, input variables, module calls, and outputs. Recipe READMEs explain prerequisites, approval steps, and cleanup. This single-file pattern applies only to recipe consumers. The root wrapper keeps the separate files shown above. Reusable modules keep their existing implementation layout.
 
+The root wrapper declares pass-through input types but does not repeat child-module validation or shared defaults. For those inputs, an omitted value or `null` selects the child module default. The root keeps its own kubeconfig path, controller enable flag, and Docker endpoint defaults.
+
 The root also retains its provider lockfile and standard tool configuration. Private tfvars, state, backups, and `.terraform/` stay local and are ignored by Git. Local test files are not distributed with the repository.
 
 ## Convenience commands

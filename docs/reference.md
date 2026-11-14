@@ -4,7 +4,9 @@ This reference covers the cluster module, the controller module, and the root wr
 
 ## Cluster inputs
 
-The child module and root wrapper use these names and defaults. The child module requires a kubeconfig path; the root wrapper has a default path.
+The child module and root wrapper use the same input names. The table shows the effective module defaults. The root wrapper uses `null` for pass-through inputs and delegates shared defaults and validation to the child modules. An omitted override or an explicit `null` selects the child module default.
+
+The root wrapper keeps its own defaults for `kind_cluster_config_path`, `enable_ingress_lb`, and `docker_host`. The child module still requires a kubeconfig path. Root input types remain declared so Terraform can check and convert values before forwarding them.
 
 | Input | Type | Default / behavior |
 | --- | --- | --- |
@@ -39,6 +41,8 @@ Kubeadm patches use `kubeadm.k8s.io/v1beta4` name/value lists for extra argument
 | Controller child only | `docker_socket_path` | `/var/run/docker.sock`; host socket mounted into the controller |
 | Root only | `enable_ingress_lb` | `false`; controls whether to instantiate the controller child |
 | Root only | `docker_host` | `unix:///var/run/docker.sock`; configures the root Docker provider only |
+
+The controller module validates controller image and Gateway channel overrides only when `enable_ingress_lb` is `true`. When the controller is disabled, the root wrapper does not instantiate that module.
 
 The standard channel enables Gateway API and the included Ingress-to-Gateway translation. The experimental channel adds experimental resources and features. The disabled channel disables the included Gateway/Ingress support. It does not disable LoadBalancer Services. The included workflow does not need a third-party Ingress controller.
 

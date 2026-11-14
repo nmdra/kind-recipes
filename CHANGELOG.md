@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Source all recipe modules from Git subdirectories with `?ref=main` until a compatible release tag is published
 - Rename `examples/` to `recipes/` and combine each recipe's versions, providers, inputs, module calls, and outputs in one annotated `main.tf`
 - Show a complete, annotated single-file configuration in the README
+- Keep the root wrapper thin by delegating validation and shared defaults to the child modules while retaining typed root overrides
 
 ### Removed
 
