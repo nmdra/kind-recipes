@@ -41,3 +41,10 @@ To run the repository root, follow the [user guide](docs/user-guide.md). Review 
 - [Release procedure](docs/releases.md).
 - [Configuration templates](config/README.md).
 - [Changelog](CHANGELOG.md).
+
+## Credits
+
+Thanks to the maintainers and contributors of these Terraform provider projects:
+
+- [Kind provider (`tehcyx/kind`)](https://github.com/tehcyx/terraform-provider-kind): creates Kind clusters and loads local application images.
+- [Docker provider (`kreuzwerker/docker`)](https://github.com/kreuzwerker/terraform-provider-docker): manages the Docker image and container for the shared controller.
