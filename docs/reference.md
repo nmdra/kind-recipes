@@ -1,6 +1,6 @@
 # Configuration reference
 
-This reference covers the cluster module, the controller module, and the root wrapper. Configure providers in the calling root. See [the user guide](user-guide.md) for root operations. See [the example index](../examples/README.md) for independent module configurations.
+This reference covers the cluster module, the controller module, and the root wrapper. Configure providers in the calling root. See [the user guide](user-guide.md) for root operations. See [the recipe index](../recipes/README.md) for independent module configurations. Each recipe has one annotated `main.tf` with version requirements, providers, variables, module calls, and outputs. This does not change the separate files in the root wrapper or reusable modules.
 
 ## Cluster inputs
 
@@ -65,6 +65,7 @@ If the calling root uses a different module address, use that address. Restart a
 The cluster module supplies `cluster_name`, `cluster_context`, and `kubeconfig_path`. The root wrapper forwards these outputs. All three values come from the managed cluster resource. `cluster_context` is the provider's canonical context, normally `kind-<name>`. It is not a custom alias. `kubeconfig_path` is the expanded resource path.
 
 ```bash
+# Read the managed target instead of using current-context.
 KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path) &&
 CLUSTER_CONTEXT=$(terraform output -raw cluster_context) &&
 kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" get nodes

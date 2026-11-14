@@ -3,6 +3,7 @@
 This module creates one Kind cluster. It can also load images from local Docker into every node. The calling root configures the `tehcyx/kind` and `hashicorp/random` providers. This module has no provider blocks or provisioners. It does not require a Docker provider. It supports module `for_each`, `count`, and `depends_on`.
 
 ```hcl
+# Calling-root snippet. Full recipes also declare requirements and providers.
 module "cluster" {
   source = "../../modules/kind-cluster"
 
@@ -33,6 +34,6 @@ All top-level inputs have `nullable = false`. The module keeps the resource addr
 
 The module does not run kubectl, rename contexts, or perform custom kubeconfig cleanup. The Kind provider can have kubeconfig side effects. These can include changes to ambient kubeconfig files or the current context. A dedicated kubeconfig path does not guarantee isolation. Check your kubeconfig before and after use.
 
-The optional shared controller is in a separate module at `../cloud-provider-kind`. Run at most one controller per local Docker daemon/Kind network, not one per cluster. See `../../examples/networking`.
+The optional shared controller is in a separate module at `../cloud-provider-kind`. Run at most one controller per local Docker daemon/Kind network, not one per cluster. See the [networking recipe](../../recipes/networking/README.md). Each recipe keeps requirements, providers, variables, module calls, and outputs in one annotated `main.tf`. The reusable modules keep their existing implementation files.
 
 Terraform `~> 1.15.0`, Kind provider `~> 0.13.0`, random provider `~> 3.9.1`.

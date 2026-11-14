@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Require callers of the cluster child module to supply a dedicated kubeconfig path
 - Manage the shared controller once per Docker daemon rather than once per cluster
 - Move the sample root variables file to `config/terraform.tfvars.example` and detailed input/output documentation to `docs/reference.md`
-- Source all example modules from Git subdirectories with `?ref=main` until a compatible release tag is published
+- Source all recipe modules from Git subdirectories with `?ref=main` until a compatible release tag is published
+- Rename `examples/` to `recipes/` and combine each recipe's versions, providers, inputs, module calls, and outputs in one annotated `main.tf`
+- Show a complete, annotated single-file configuration in the README
 
 ### Removed
 

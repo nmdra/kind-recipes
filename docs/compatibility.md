@@ -48,7 +48,7 @@ terraform validate
 tflint --recursive
 ```
 
-Initialization can download providers and write local metadata. Run initialization and validation separately in each example that you intend to use. For a real plan, the alpha example requires a custom node-image input. Validation alone does not require an image build.
+Initialization can download providers and write local metadata. Run initialization and validation separately in each recipe that you intend to use. For a real plan, the alpha recipe requires a custom node-image input. Validation alone does not require an image build.
 
 During example development, all 11 example roots passed Terraform validation. Also, 52 local mocked plans passed with Terraform 1.15.9. These checks used isolated temporary roots and approved local provider installations. The checks did not build images or create clusters. The mock suite is now local-only and ignored. A fresh clone does not include the mock suite. Do not describe these results as an included, reproducible test suite or as live acceptance.
 

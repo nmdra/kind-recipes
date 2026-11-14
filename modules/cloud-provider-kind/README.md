@@ -4,7 +4,7 @@ This module creates one `docker_image.cloud_provider` and one `docker_container.
 
 **Singleton scope:** run at most one controller per local Docker daemon/Kind network. One shared controller can serve multiple Kind clusters. Do not create one instance of this module for each cluster. The Kind network must exist first.
 
-The calling root configures `kreuzwerker/docker`. There are no child provider blocks or provisioners. This module supports module-level `depends_on`, `count`, and `for_each`. However, multiple controller instances on the same daemon conflict. See `../../examples/networking` for cluster-before-controller ordering.
+The calling root configures `kreuzwerker/docker`. There are no child provider blocks or provisioners. This module supports module-level `depends_on`, `count`, and `for_each`. However, multiple controller instances on the same daemon conflict. See the [networking recipe](../../recipes/networking/README.md) for cluster-before-controller ordering. Its annotated `main.tf` keeps requirements, providers, variables, module calls, and outputs together. This single-file pattern is for recipe consumers, not the reusable module implementation.
 
 ## Inputs
 

@@ -16,14 +16,14 @@ This guide covers the root wrapper for one local development cluster. The reusab
 - [Troubleshooting](#troubleshooting)
 - [Clean up](#clean-up)
 
-See the [configuration reference](reference.md) for inputs and outputs. See the [example index](../examples/README.md) for module composition and specific workflows. Configure providers in the calling root. Each cluster needs a distinct name and dedicated kubeconfig path. The child module requires `kind_cluster_config_path`. The root wrapper defaults to `~/.kube/kind-terraform`. Validation cannot detect file ownership conflicts. See [compatibility](compatibility.md) for verification limits and [releases](releases.md) for release policy.
+See the [configuration reference](reference.md) for inputs and outputs. See the [recipe index](../recipes/README.md) for module composition and specific workflows. Configure providers in the calling root. Each cluster needs a distinct name and dedicated kubeconfig path. The child module requires `kind_cluster_config_path`. The root wrapper defaults to `~/.kube/kind-terraform`. Validation cannot detect file ownership conflicts. See [compatibility](compatibility.md) for verification limits and [releases](releases.md) for release policy.
 
 ## Repository layout
 
 ```text
 config/             Sample configuration for the root wrapper
 docs/               User guide, configuration reference, compatibility, releases
-examples/           Independent runnable module examples
+recipes/            Independent runnable single-file module recipes
 modules/
   kind-cluster/     One Kind cluster and optional local application images
   cloud-provider-kind/  One shared controller per Docker daemon
@@ -34,6 +34,8 @@ providers.tf        Root provider configuration
 versions.tf         Terraform and provider requirements
 Makefile            Root convenience commands
 ```
+
+Each recipe keeps its Terraform configuration in one annotated `main.tf`: version requirements, provider configurations, input variables, module calls, and outputs. Recipe READMEs explain prerequisites, approval steps, and cleanup. This single-file pattern applies only to recipe consumers. The root wrapper keeps the separate files shown above. Reusable modules keep their existing implementation layout.
 
 The root also retains its provider lockfile and standard tool configuration. Private tfvars, state, backups, and `.terraform/` stay local and are ignored by Git. Local test files are not distributed with the repository.
 
@@ -118,6 +120,7 @@ make status
 2. Edit `terraform.tfvars`. Replace the matching entries. Do not add duplicate keys. Use this small starting configuration:
 
    ```hcl
+   # Keep this cluster separate from other local clusters.
    kind_cluster_name        = "dev"
    kind_cluster_config_path = "~/.kube/kind-terraform-dev"
    control_plane_node_count = 1
@@ -296,7 +299,7 @@ kube get crd gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8
 docker logs --tail 100 cloud-provider-kind
 ```
 
-Use the [networking example](../examples/networking/README.md) to configure the shared controller. Deploy and verify your own application manifests in a namespace you own. For a self-contained HTTP demonstration without the controller, use the [NodePort example](../examples/nodeport/README.md).
+Use the [networking recipe](../recipes/networking/README.md) to configure the shared controller. Deploy and verify your own application manifests in a namespace you own. For a self-contained HTTP demonstration without the controller, use the [NodePort recipe](../recipes/nodeport/README.md).
 
 Before you check Gateway traffic, wait for an assigned address and current-generation Accepted/Programmed conditions. Status conditions alone do not prove that HTTP routing works. Do not send a request to a guessed endpoint.
 
@@ -315,6 +318,7 @@ Before you use a proxy restart as a routine recovery step, understand this limit
 For the optional scheduling profile, set the maps directly. `enable_feature_gates` and `enable_runtime_config` no longer exist:
 
 ```hcl
+# Enable the scheduling profile with both the gate and API version.
 feature_gates = {
   GenericWorkload = true
 }
@@ -397,7 +401,7 @@ Gateway API queries require installed CRDs. If networking is disabled, these que
 
 ## Clean up
 
-Delete only application manifests and namespaces that you own. Follow the chosen example's cleanup instructions. A generated Ingress Gateway can serve other Ingress resources. Before you delete the Gateway, check its ownership and use.
+Delete only application manifests and namespaces that you own. Follow the chosen recipe's cleanup instructions. A generated Ingress Gateway can serve other Ingress resources. Before you delete the Gateway, check its ownership and use.
 
 Before you remove the cluster managed by this checkout, preserve anything you need. Then review destruction:
 
