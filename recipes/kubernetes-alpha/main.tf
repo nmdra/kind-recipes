@@ -41,7 +41,7 @@ variable "runtime_config" {
 
 # 3. Create a single-node cluster from the custom node image built beforehand.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-kubernetes-alpha"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-kubernetes-alpha")

@@ -20,7 +20,7 @@ provider "random" {}
 
 # 2. Create a development topology with three control-plane nodes and two workers.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-ha-cluster"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-ha-cluster")

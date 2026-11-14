@@ -28,7 +28,7 @@ variable "local_images" {
 
 # 3. Load application images that already exist in the same local Docker daemon.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-local-images"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-local-images")

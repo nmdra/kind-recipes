@@ -20,7 +20,7 @@ provider "random" {}
 
 # 2. Create two independent clusters with separate names and kubeconfig paths.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
   # Each key creates a separate module instance.
   for_each = toset(["dev", "test"])
 

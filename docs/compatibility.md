@@ -35,7 +35,7 @@ These results apply to the layout before the reusable modules. The networking ru
 | Final networking plan/random-name assertion | Not reached after recovery failure |
 | End-to-end networking matrix | **Not passed**; interrupted and later resumed |
 
-[Issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3) remains unresolved. Missing routes after a proxy restart are a suspected explanation. This is not an established root cause or an acknowledged upstream fix. Future acceptance must include an explicit HTTP recovery assertion. This project adds no custom controller image, automatic workaround, extra privilege, or connectivity override.
+[Issue #3](https://github.com/nmdra/kind-recipes/issues/3) remains unresolved. Missing routes after a proxy restart are a suspected explanation. This is not an established root cause or an acknowledged upstream fix. Future acceptance must include an explicit HTTP recovery assertion. This project adds no custom controller image, automatic workaround, extra privilege, or connectivity override.
 
 ## Verification
 

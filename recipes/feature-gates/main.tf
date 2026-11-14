@@ -20,7 +20,7 @@ provider "random" {}
 
 # 2. Enable a version-specific feature gate and its related API.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-feature-gates"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-feature-gates")

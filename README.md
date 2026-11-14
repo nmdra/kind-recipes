@@ -1,4 +1,4 @@
-# kind-cluster-terraform
+# Kind Recipes
 
 Terraform modules for local Kubernetes development with Kind (Kubernetes in Docker). The repository root can also run one cluster. Use this project for development and testing, not production workloads.
 
@@ -41,7 +41,7 @@ provider "random" {}
 
 # 3. Create the cluster with the reusable Git module.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster"
 
   # Use a distinct name and a dedicated kubeconfig file.
   kind_cluster_name        = "dev"

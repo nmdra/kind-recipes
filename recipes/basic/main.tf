@@ -20,7 +20,7 @@ provider "random" {}
 
 # 2. Create one control-plane node and one worker node with the module defaults.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-basic"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-basic")

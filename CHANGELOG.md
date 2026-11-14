@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Rename the repository to `kind-recipes` and update Git module sources and project links
 - **Breaking:** Move root resources into child modules without automatic state migration
 - **Breaking:** Apply feature-gate and runtime-configuration maps directly instead of requiring separate enable flags
 - **Breaking:** Default host-port mappings to an empty list and the root kubeconfig path to `~/.kube/kind-terraform`
@@ -40,4 +41,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reject fractional node counts, fractional ports, blank kubeconfig paths, invalid cluster names, and duplicate host-port/protocol mappings
 - Normalize accepted port protocols to uppercase before passing them to Kind
 
-[Unreleased]: https://github.com/nmdra/kind-cluster-terraform/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/nmdra/kind-recipes/compare/v0.1.0...HEAD

@@ -309,7 +309,7 @@ If direct proxy IPs are unreachable on your platform, use only a discovered publ
 
 ### Known Gateway restart limitation
 
-[Issue #3](https://github.com/nmdra/kind-cluster-terraform/issues/3) records a failed HTTP recovery check after a Gateway proxy container restart. Normal Ingress traffic, LoadBalancer added-port traffic, and Gateway added-listener traffic passed. Full networking acceptance did not pass.
+[Issue #3](https://github.com/nmdra/kind-recipes/issues/3) records a failed HTTP recovery check after a Gateway proxy container restart. Normal Ingress traffic, LoadBalancer added-port traffic, and Gateway added-listener traffic passed. Full networking acceptance did not pass.
 
 The v0.12.0 source installs Pod/Service routes when it creates a container. It skips that setup for an existing running container. Route loss after Docker restart is a suspected cause. The saved logs support this explanation. The logs do not conclusively identify the cause of this failure. The recorded searches did not establish an acknowledged upstream issue or fix that exactly matches this failure.
 

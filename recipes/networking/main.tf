@@ -29,7 +29,7 @@ provider "docker" {
 
 # 2. Create the cluster before its one shared cloud-provider-kind controller.
 module "cluster" {
-  source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+  source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
   kind_cluster_name        = "example-networking"
   kind_cluster_config_path = pathexpand("~/.kube/kind-example-networking")
@@ -43,7 +43,7 @@ module "cluster" {
 # One controller serves all Kind clusters on this local Docker daemon.
 # Module-level depends_on works because neither child configures a provider.
 module "cloud_provider" {
-  source     = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/cloud-provider-kind?ref=main"
+  source     = "git::https://github.com/nmdra/kind-recipes.git//modules/cloud-provider-kind?ref=main"
   depends_on = [module.cluster]
 }
 

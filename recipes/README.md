@@ -24,10 +24,10 @@ All recipes download modules through Git subdirectory sources:
 
 ```hcl
 # Cluster module
-source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/kind-cluster?ref=main"
+source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=main"
 
 # Shared controller, used only by the networking recipe
-source = "git::https://github.com/nmdra/kind-cluster-terraform.git//modules/cloud-provider-kind?ref=main"
+source = "git::https://github.com/nmdra/kind-recipes.git//modules/cloud-provider-kind?ref=main"
 ```
 
 The `//modules/...` part selects a directory inside the Git repository. The `?ref=main` part selects the current branch until a compatible release tag is published. It is not an immutable version pin. The existing `v0.1.0` tag is older than these modules. Do not use it for these sources.
