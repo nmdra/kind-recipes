@@ -17,6 +17,7 @@ Each directory is a separate Terraform root. Each root has its own state, a dist
 | [networking](networking) | One shared cloud-provider-kind controller for the Docker daemon |
 | [local-images](local-images) | Load prebuilt local application images |
 | [kubernetes-alpha](kubernetes-alpha) | Build a node image from published alpha binaries or a pinned source checkout |
+| [kubernetes-1.38](kubernetes-1.38) | Kubernetes 1.38 node image with EvictionRequest, dynamic volumes, dynamic containers, and CompositePodGroup enabled |
 
 ## Module sources
 
@@ -41,7 +42,7 @@ Terraform can cache downloaded module code in `.terraform/`. The provider lockfi
 - Terraform `~> 1.15.0`, Kind provider `~> 0.13.0`, and Random provider `~> 3.9.1`.
 - The networking recipe also requires Docker provider `~> 4.6.0`.
 - A trusted local Docker daemon with enough capacity for the chosen topology.
-- kubectl compatible with the selected Kubernetes server version. The default node image is Kubernetes 1.37.
+- kubectl compatible with the selected Kubernetes server version. The default node image is Kubernetes 1.37. The kubernetes-1.38 recipe requires a node image built from v1.38 release binaries because Kind publishes no v1.38 image.
 - Host Kind CLI v0.33.0 for custom node-image builds. It is not used by the Terraform provider to create clusters.
 - Create the kubeconfig parent directory, normally `mkdir -p "$HOME/.kube"`.
 - Network access for any images or release artifacts that are not already available locally.

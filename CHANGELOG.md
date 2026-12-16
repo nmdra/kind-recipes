@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add provider-free child modules for Kind clusters and the shared cloud-provider-kind controller
 - Add basic, multi-cluster, networking, and local application image examples
 - Add feature-gate, node-label, host-mount, HA, NodePort, single-node, and Kubernetes alpha/source-build examples with an example index
+- Add a Kubernetes 1.38 recipe with EvictionRequestAPI, DynamicNodeLocalEphemeralVolumes, DynamicContainers, and CompositePodGroup enabled
 - Add stricter input validation and compatibility and release guidance
 
 ### Changed
