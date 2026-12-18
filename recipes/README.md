@@ -1,50 +1,54 @@
 # Runnable module recipes
 
-Each directory is a separate OpenTofu root. Each root has its own state, a distinct cluster name, a dedicated kubeconfig path, and a committed provider lockfile. Run commands from the selected recipe directory, or use the shared `make recipe-*` targets from the repository root. Do not share state or reuse kubeconfig paths between recipes or concurrent copies.
+Each directory is a separate OpenTofu root with its own state, cluster name, kubeconfig path, and committed provider lockfile. Run commands from the recipe directory, or use `make recipe-*` from the repository root. Do not share state or kubeconfig paths between recipes or concurrent copies.
 
-Copy the whole recipe directory, not only `main.tofu`. Some recipes reference adjacent assets relative to `path.module`:
+Copy the whole recipe directory, not just `main.tofu`. Some recipes use adjacent assets: `host-mounts/config/`, `nodeport/application.yaml`, and the image workflows for `kubernetes-1.38`, `kubernetes-alpha`, and `local-images`.
 
-- `recipes/host-mounts/config/` is mounted into nodes and can be overridden with `host_config_path`.
-- `recipes/nodeport/application.yaml` is the optional NodePort manifest.
-- `recipes/kubernetes-1.38/` and `recipes/kubernetes-alpha/` expect you to build and tag a local node image before applying.
-- `recipes/local-images/` expects each image named in `local_images` to exist in local Docker before applying.
-
-## Choose an recipe
+## Choose a recipe
 
 | Recipe | Purpose |
 | --- | --- |
-| [basic](basic) | One control-plane node and one worker node |
-| [single-node](single-node) | One control-plane node and no worker nodes |
-| [multi-cluster](multi-cluster) | Multiple module instances with for_each and separate dedicated kubeconfig paths |
-| [feature-gates](feature-gates) | Version-specific feature gates and API runtime configuration |
-| [node-labels](node-labels) | Kubeadm patches for both initial and joining nodes |
-| [host-mounts](host-mounts) | Read-only host configuration mounted into nodes |
-| [ha-cluster](ha-cluster) | Three control-plane nodes and two worker nodes on one Docker host |
-| [nodeport](nodeport) | Optional HTTP application exposed through a static host port |
-| [networking](networking) | One shared cloud-provider-kind controller for the Docker daemon |
-| [local-images](local-images) | Load prebuilt local application images |
-| [kubernetes-alpha](kubernetes-alpha) | Build a node image from published alpha binaries or a pinned source checkout |
-| [kubernetes-1.38](kubernetes-1.38) | Kubernetes 1.38 node image with EvictionRequest, dynamic volumes, dynamic containers, and CompositePodGroup enabled |
+| [basic](basic) | One control-plane node and one worker |
+| [single-node](single-node) | One control-plane node, no workers |
+| [multi-cluster](multi-cluster) | Multiple clusters with `for_each` and dedicated kubeconfigs |
+| [feature-gates](feature-gates) | Kubernetes 1.37 feature gates and API runtime configuration |
+| [node-labels](node-labels) | Kubeadm patches for initial and joining nodes |
+| [host-mounts](host-mounts) | Read-only host config mounted into nodes |
+| [ha-cluster](ha-cluster) | Three control-plane nodes and two workers on one Docker host |
+| [nodeport](nodeport) | Optional HTTP application on a static host port |
+| [networking](networking) | One shared cloud-provider-kind controller per Docker daemon |
+| [local-images](local-images) | Load prebuilt local images |
+| [kubernetes-alpha](kubernetes-alpha) | Build a node image from alpha binaries or a pinned source checkout |
+| [kubernetes-1.38](kubernetes-1.38) | Kubernetes 1.38 image with eviction, dynamic volume/container, and CompositePodGroup features |
 
-Each recipe's README documents its main variables. Shared overrides are available on the cluster recipes: `cluster_name` (default `example-<recipe>`), `kubeconfig_path` (null derives `~/.kube/kind-<cluster_name>`), and `kind_cluster_node_image` where a custom image is used. `multi-cluster` uses a `clusters` map; `host-mounts` adds `host_config_path`; `nodeport` adds `host_port`; `networking` adds `http_host_port`, `https_host_port`, and `docker_host`; and image recipes expose `local_images` / `kind_cluster_node_image` / `feature_gates` / `runtime_config` as applicable. Override values with `TF_VAR_*`, `-var`, or a private `terraform.tfvars`; defaults preserve the original cluster names, paths, and ports.
+## Overrides
+
+Cluster recipes expose:
+
+- `cluster_name`, default `example-<recipe>`
+- `kubeconfig_path`, default `null` to derive `~/.kube/kind-<cluster_name>`
+- `kind_cluster_node_image` where a custom image is used
+
+Recipe-specific inputs: `multi-cluster` uses a `clusters` map; `host-mounts` adds `host_config_path`; `nodeport` adds `host_port`; `networking` adds `http_host_port`, `https_host_port`, and `docker_host`; image and experimental recipes expose `local_images`, `kind_cluster_node_image`, `feature_gates`, and `runtime_config` as applicable.
+
+Set overrides with `TF_VAR_*`, `-var`, or a private `terraform.tfvars`. Defaults preserve the original names, paths, and ports.
 
 ## Module sources
 
-All recipes use Git subdirectory module sources pinned to the planned `v0.2.0` release tag:
+Recipes pin Git subdirectory sources to the published `v0.2.0` tag:
 
 ```hcl
-# Cluster module
 source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=v0.2.0"
 
-# Shared controller, used only by the networking recipe
+# networking recipe only
 source = "git::https://github.com/nmdra/kind-recipes.git//modules/cloud-provider-kind?ref=v0.2.0"
 ```
 
-The `//modules/...` part selects a directory inside the Git repository. The `?ref=v0.2.0` part selects an immutable release tag. Tag publication is a separate reviewed release step; until `v0.2.0` is published from the reviewed release commit, standalone GitHub initialization will not resolve that tag. CI and local branch validation use the tracked `scripts/validate-recipes.sh` script, which copies each recipe to a temporary directory and substitutes its remote module sources with the repository's local `modules/` paths. Do not replace pinned sources with `?ref=main` in tracked recipes or documentation.
+`//modules/...` selects the subdirectory; `?ref=v0.2.0` selects an immutable tag. Do not replace it with `?ref=main`.
 
-OpenTofu can cache downloaded module code in `.terraform/`. The provider lockfile does not lock Git modules. A recipe with a Git module source does not use edits in your local `modules/` directory unless you publish them at the selected tag or use the local validation script. The repository root wrapper uses local module sources. Review module and provider updates separately before applying. Module source strings must be literal values, not OpenTofu variables. Git and access to GitHub are required during initialization from GitHub.
+`scripts/validate-recipes.sh` validates recipes against local modules. It copies each recipe to a temp directory, substitutes the pinned Git source with local `modules/` paths, and runs init and validate without applying. CI uses the same script. OpenTofu may cache module code in `.terraform/`; provider lockfiles do not lock Git modules. Local edits to `modules/` do not affect a recipe using a Git source unless you use the validation script or publish a new tag. The root wrapper uses local module paths. Module sources must be literal strings.
 
-Provider lockfiles are committed per recipe root. Reusable modules have no lockfiles. Initialize recipes with the committed lockfile:
+Provider lockfiles are committed per recipe; modules have none. Initialize with:
 
 ```bash
 tofu init -backend=false -lockfile=readonly
@@ -52,21 +56,20 @@ tofu init -backend=false -lockfile=readonly
 
 ## Requirements
 
-- OpenTofu `~> 1.13.12`, Kind provider `~> 0.13.0`, and Random provider `~> 3.9.1`.
-- The networking recipe also requires Docker provider `~> 4.6.0`.
-- A trusted local Docker daemon with enough capacity for the chosen topology. Local Unix sockets are required for the controller; remote Docker daemons are unsupported.
-- kubectl compatible with the selected Kubernetes server version. The default node image is Kubernetes 1.37. The kubernetes-1.38 recipe requires a node image built from v1.38 release binaries because Kind publishes no v1.38 image.
-- Host Kind CLI v0.33.0 for custom node-image builds. It is not used by the OpenTofu provider to create clusters.
-- Create the kubeconfig parent directory, normally `mkdir -p "$HOME/.kube"`.
-- Network access for any images or release artifacts that are not already available locally.
+- OpenTofu `~> 1.13.12`, Kind provider `~> 0.13.0`, Random provider `~> 3.9.1`; `networking` also needs Docker provider `~> 4.6.0`.
+- Local Docker daemon with capacity for the topology. The controller requires a local Unix socket; remote Docker is unsupported.
+- kubectl matching the Kubernetes server version. Default image is 1.37; `kubernetes-1.38` requires building a v1.38 node image.
+- Host Kind CLI v0.33.0 for custom node builds. The provider does not use it to create clusters.
+- Kubeconfig parent directory, usually `mkdir -p "$HOME/.kube"`.
+- Network access for missing images or release artifacts.
 
-Recipes configure providers in their calling root. The reusable child modules contain no provider configuration blocks. Normal initialization can download providers. It writes local metadata and verifies the committed lockfile. It does not create clusters.
+Recipes configure providers in their calling root; child modules have no provider blocks. Initialization can download providers and writes local metadata, but creates no clusters.
 
 ## Run and verify safely
 
-Read the chosen README before you create a plan. Use fresh state. Run formatting and validation. Review `tofu plan`. Apply only after approval. A real plan is not a mock. You must build images and apply application manifests as explicit manual steps. OpenTofu provisioners do not run these steps.
+Read the recipe README first. Use fresh state, format, validate, and review `tofu plan` before applying. A real plan is actual infrastructure, not a mock. Building images and applying manifests are manual steps; OpenTofu does not run them.
 
-From the repository root, the shared recipe targets wrap `tofu -chdir=recipes/$(RECIPE)`:
+From the repository root:
 
 ```bash
 make recipe-init RECIPE=basic
@@ -77,16 +80,21 @@ make recipe-plan-destroy RECIPE=basic
 make recipe-destroy RECIPE=basic
 ```
 
-`recipe-apply` and `recipe-destroy` show the plan and require approval by default. Add `AUTO_APPROVE=1` only for an intentional unattended run. The `RECIPE` value is required. Recipe targets use the same `TOFU` binary override as root targets. `recipe-status` reads the cluster context and kubeconfig from the selected recipe's state and rejects recipes like `multi-cluster` that do not expose a single `cluster_context`/`kubeconfig_path` pair.
+`recipe-apply` and `recipe-destroy` prompt unless `AUTO_APPROVE=1`; use that only for intentional unattended runs. `RECIPE` is required. Recipe targets honor the same `TOFU` override as root targets. `recipe-status` reads the context and kubeconfig from state and rejects recipes without a single pair, such as `multi-cluster`.
 
-Use `cluster_context` and `kubeconfig_path` outputs for all kubectl commands. The modules do not create short-name aliases or run custom context-switching commands. The provider can still modify its dedicated kubeconfig. Keep kubeconfig files and state private.
+Use `cluster_context` and `kubeconfig_path` outputs for kubectl. The modules create no aliases or context-switching commands, but the provider can modify its dedicated kubeconfig. Keep kubeconfigs and state private.
 
-Only the networking recipe creates cloud-provider-kind. This shared controller defaults to the container name `cloud-provider-kind` and operates across the Docker daemon. It must have one owner per Docker daemon. An existing controller can watch clusters created by any recipe. Static NodePort mappings do not publish the controller's Envoy proxies.
+Only `networking` creates cloud-provider-kind. The controller runs once per Docker daemon and can watch clusters from any recipe. Static NodePort mappings do not publish Envoy proxies.
 
-Never apply a second copy with the same cluster name, kubeconfig path, or conflicting host ports. Changes to node configuration and images can replace clusters. Cluster replacement and destruction delete workloads and node-local data. A local HA topology does not protect against Docker-host failure.
+Never apply a second copy with the same cluster name, kubeconfig path, or conflicting ports. Node configuration and image changes can replace clusters and delete workloads and node-local data. Local HA does not protect against Docker-host failure.
 
 ## Cleanup and evidence
 
-Run `tofu plan -destroy` from the directory and state that own the recipe, or run `make recipe-plan-destroy RECIPE=<name>` then `make recipe-destroy RECIPE=<name>`. Destroy only after approval and after you save required data. Follow the recipe-specific fixture cleanup instructions as well.
+Review and destroy only from the directory/state that owns the recipe:
 
-Formatting, validation, and mock plans do not prove live Kubernetes behavior. See [compatibility and verification guidance](../docs/compatibility.md) for version limits, controller-based networking limits, static checks, and historical acceptance. Tracked mock-provider tests live in [`tests/`](../tests), and CI validates recipes against the current local modules. This documentation does not imply that anyone ran the new recipes in a live environment.
+```bash
+make recipe-plan-destroy RECIPE=<name>
+make recipe-destroy RECIPE=<name>
+```
+
+Save required data first and follow recipe-specific cleanup. Formatting, validation, and mock plans do not prove live behavior. See [compatibility and verification](../docs/compatibility.md), [`tests/`](../tests), and CI. The new recipes have not been live-tested as a set.

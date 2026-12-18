@@ -1,27 +1,25 @@
 # Kind Recipes
 
-OpenTofu modules for local Kubernetes development with Kind (Kubernetes in Docker). The repository root can also run one cluster. Use this project for development and testing, not production workloads.
+OpenTofu modules for local Kubernetes clusters with Kind (Kubernetes in Docker). The repository root also runs one cluster. Use it for development and testing, not production.
 
 ## Features
 
-- Configurable control-plane nodes and worker nodes.
-- Kubernetes feature gates, runtime configuration, and kubeadm patches.
-- Host mounts and local application image loading.
-- Dedicated kubeconfig paths and canonical context outputs.
-- An optional [shared controller](modules/cloud-provider-kind) for networking.
-- [Single-file recipes](recipes/README.md), including Kubernetes alpha/source builds, with pinned module releases and environment overrides.
+- Configurable control-plane and worker nodes.
+- Feature gates, runtime configuration, kubeadm patches, host mounts, and local image loading.
+- Dedicated kubeconfig paths and explicit context outputs.
+- Optional [shared cloud-provider-kind controller](modules/cloud-provider-kind).
+- [Single-file recipes](recipes/README.md) with pinned module releases and variable overrides.
 - [Mock-provider tests](tests) and GitHub Actions validation.
 
 > [!WARNING]
-> Cluster replacement and destruction delete workloads and node-local data. An OpenTofu state backup is not a workload backup.
-> There is no automatic state migration. Before you use old state, follow the [replacement procedure](docs/user-guide.md#upgrade-or-replace-a-cluster) and the [Terraform migration notes](docs/user-guide.md#migrate-from-terraform-to-opentofu).
+> Replacement and destruction delete workloads and node-local data. A state backup is not a workload backup.
+> There is no automatic state migration. Read the [replacement procedure](docs/user-guide.md#upgrade-or-replace-a-cluster) and [Terraform migration notes](docs/user-guide.md#migrate-from-terraform-to-opentofu) before using old state.
 
 ## Basic example
 
-In a new directory, save this complete configuration as `main.tofu`. No separate provider, version, or output file is needed. The `terraform {}` block name is retained because OpenTofu uses it.
+Save this as `main.tofu` in a new directory. The `terraform {}` block name is required by OpenTofu.
 
 ```hcl
-# 1. Select the OpenTofu and provider versions required by the module.
 terraform {
   required_version = "~> 1.13.12"
   required_providers {
@@ -36,52 +34,43 @@ terraform {
   }
 }
 
-# 2. Configure providers in this file, not in separate provider files.
 provider "kind" {}
 provider "random" {}
 
-# 3. Create the cluster with the reusable Git module pinned to a release tag.
 module "cluster" {
   source = "git::https://github.com/nmdra/kind-recipes.git//modules/kind-cluster?ref=v0.2.0"
 
-  # Use a distinct name and a dedicated kubeconfig file.
   kind_cluster_name        = "dev"
   kind_cluster_config_path = pathexpand("~/.kube/kind-dev")
 }
 ```
 
-Run these commands from that directory:
-
 ```bash
-# Create the parent directory for the dedicated kubeconfig file.
 mkdir -p "$HOME/.kube"
-# Download the module and providers, then check the configuration.
 tofu init
 tofu validate
-# Review the plan. Apply only after approval.
 tofu plan
+# Apply only after reviewing the plan:
 tofu apply
 ```
 
-The recipes in this repository pin module sources to the `v0.2.0` release tag. Publish that reviewed tag from the release commit before standalone recipe initialization from GitHub; CI validates recipes against the current local modules by substituting the pinned sources. Until then, [validate recipes locally](recipes/README.md#module-sources) instead of using the GitHub tag. Never replace a release tag with `?ref=main` in documentation or configuration.
+Recipes pin module sources to the published `v0.2.0` tag. CI validates recipes against local modules by substituting that source. Do not use `?ref=main`.
 
-To run the repository root, follow the [user guide](docs/user-guide.md). `make up` and `make down` now ask for approval by default. Only `AUTO_APPROVE=1` enables unattended apply or destroy, so do not use it to bypass plan review. The make targets use `tofu` and no longer invoke TFLint.
+For the root wrapper, see the [user guide](docs/user-guide.md). `make up` and `make down` prompt for approval; only `AUTO_APPROVE=1` skips the prompt. TFLint is no longer used.
 
-The legacy names `terraform.tfvars`, `terraform.tfstate`, `.terraform.lock.hcl`, and `.terraform/` are retained because OpenTofu uses them. Configuration files use `.tofu`; Terraform cannot read the renamed configuration.
+OpenTofu keeps the legacy names `terraform.tfvars`, `terraform.tfstate`, `.terraform.lock.hcl`, and `.terraform/`. Configuration files use `.tofu`; Terraform cannot read them.
 
 ## Documentation
 
-- [Configuration reference](docs/reference.md): inputs, outputs, and requirements.
-- [User guide](docs/user-guide.md): repository layout, root commands, migration, and procedures.
-- [Recipe index](recipes/README.md): annotated, single-file module configurations.
-- [Compatibility and verification](docs/compatibility.md).
-- [Release procedure](docs/releases.md).
-- [Configuration templates](config/README.md).
-- [Changelog](CHANGELOG.md).
+- [Configuration reference](docs/reference.md)
+- [User guide](docs/user-guide.md)
+- [Recipe index](recipes/README.md)
+- [Compatibility and verification](docs/compatibility.md)
+- [Release procedure](docs/releases.md)
+- [Configuration templates](config/README.md)
+- [Changelog](CHANGELOG.md)
 
 ## Credits
 
-Thanks to the maintainers and contributors of these provider projects:
-
-- [Kind provider (`tehcyx/kind`)](https://github.com/tehcyx/terraform-provider-kind): creates Kind clusters and loads local application images.
-- [Docker provider (`kreuzwerker/docker`)](https://github.com/kreuzwerker/terraform-provider-docker): manages the Docker image and container for the shared controller.
+- [Kind provider (`tehcyx/kind`)](https://github.com/tehcyx/terraform-provider-kind): creates Kind clusters and loads local images.
+- [Docker provider (`kreuzwerker/docker`)](https://github.com/kreuzwerker/terraform-provider-docker): manages the shared controller container.

@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rename all tracked `.tf` configuration files to `.tofu`; retain OpenTofu's legacy `terraform {}`, `terraform.tfvars`, `terraform.tfstate`, and `.terraform.lock.hcl` names
 - **Breaking:** Make `make apply`, `make destroy`, `make up`, `make down`, and recipe apply/destroy interactive by default; unattended approval requires `AUTO_APPROVE=1`
 - **Breaking:** Require OpenTofu `~> 1.13.12` instead of Terraform `~> 1.15.0`
-- **Breaking:** Pin recipe module sources to the planned `v0.2.0` release tag instead of mutable `?ref=main`; publish that tag before standalone recipe initialization from GitHub
+- **Breaking:** Pin recipe module sources to the published `v0.2.0` release tag instead of mutable `?ref=main`
 - Align the controller Docker socket with `docker_host` in the root wrapper and networking recipe, reject remote controller sockets, and document local Docker Desktop/rootless socket guidance
 - Replace Terraform commands and TFLint checks with OpenTofu formatting and validation in Makefile targets and documentation
 - Add `make validate`, `make plan-destroy`, `make check`, and `make recipe-*` targets; keep `make lint` as a compatibility alias for `make check` without TFLint

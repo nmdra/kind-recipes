@@ -1,35 +1,27 @@
 # Feature gates and API runtime configuration
 
-This recipe creates a Kind cluster with the repository's Kubernetes 1.37 scheduling profile: `GenericWorkload=true` and `scheduling.k8s.io/v1beta1=true`. Feature gates use boolean values. Runtime configuration uses strings. Both maps apply directly, without separate enable flags.
+Creates a Kind cluster with the Kubernetes 1.37 scheduling profile: `GenericWorkload=true` and `scheduling.k8s.io/v1beta1=true`. Feature gates use booleans; runtime configuration uses strings. Both maps apply directly without enable flags.
 
-The annotated [main.tofu](main.tofu) contains the versions, providers, module calls, and outputs. Copy the whole recipe directory; no other OpenTofu configuration file is required.
+The annotated [main.tofu](main.tofu) contains versions, providers, module calls, and outputs. Copy the whole directory; no other OpenTofu configuration file is needed.
 
-This profile depends on the default node image. Check the gate names and served API versions before using another Kubernetes version. Enabling an API does not prove scheduling behavior.
+This profile assumes the default node image. Check gate names and served APIs before using another Kubernetes version. Enabling an API does not prove scheduling behavior.
 
 ## Create
 
-Run these commands from `recipes/feature-gates`. See the [recipe index](../README.md) for provider versions, prerequisites, and safety limits. Use fresh state. Create the kubeconfig parent directory:
-
 ```bash
 mkdir -p "$HOME/.kube"
-# Download the Git module and providers without creating a cluster.
 tofu init -backend=false -lockfile=readonly
-# Check the single-file OpenTofu configuration.
 tofu validate
-# Review the planned changes before applying.
 tofu plan
-# Only after reviewing and approving the plan:
+# Apply only after reviewing and approving:
 tofu apply
 ```
 
-This creates local Docker infrastructure. This recipe does not start cloud-provider-kind. An existing daemon-wide controller can still watch this cluster. Changes to node configuration can replace the cluster and delete workloads and node-local data.
+This creates local Docker resources. It does not start cloud-provider-kind, though an existing daemon-wide controller can watch the cluster. Node configuration changes can replace the cluster.
 
 ## Verify
 
-Select the cluster through its outputs, not the active context:
-
 ```bash
-# Read the target from this recipe's state, not the active kubectl context.
 KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path) &&
 CLUSTER_CONTEXT=$(tofu output -raw cluster_context)
 kube() {
@@ -40,20 +32,17 @@ kube get --raw /apis/scheduling.k8s.io/v1beta1
 kube api-resources --api-group=scheduling.k8s.io
 ```
 
-Expect API discovery to list the scheduling resources, including workloads and podgroups. This is a discovery check, not a workload scheduling test.
+Discovery should list scheduling resources including workloads and podgroups. This checks discovery, not workload scheduling.
 
 ## Clean up
 
-Back up anything you need. Then review destruction from this directory:
-
 ```bash
-# Review destruction before you approve it.
 tofu plan -destroy
 # Only after approval:
 tofu destroy
 ```
 
-This destroys only resources that this recipe's state owns. Kubeconfig files and OpenTofu state can contain credentials. Keep them private and outside Git. The module has no custom context-switching provisioners. However, the provider can modify its dedicated kubeconfig.
+Destroy removes only resources owned by this state. Keep state and kubeconfig private; the provider can still modify the dedicated kubeconfig.
 
 ## Overrides
 
@@ -62,4 +51,4 @@ This destroys only resources that this recipe's state owns. Kubeconfig files and
 | `cluster_name` | `example-feature-gates` | Cluster name and default kubeconfig name |
 | `kubeconfig_path` | `null` | Dedicated kubeconfig path; null derives `~/.kube/kind-<cluster_name>` |
 
-The scheduling profile maps are defined in the recipe. Copy the directory and edit them if you need a different version-specific profile.
+The profile maps are defined in `main.tofu`. Copy the directory and edit them for a different version-specific profile.
