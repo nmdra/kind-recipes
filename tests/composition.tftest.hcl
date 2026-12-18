@@ -10,12 +10,12 @@ run "two_clusters_one_controller" {
     source = "./tests/fixtures/composition"
   }
   override_resource {
-    target          = module.clusters["alpha"].kind_cluster.default
-    values          = { context_name = "kind-composition-alpha" }
+    target = module.clusters["alpha"].kind_cluster.default
+    values = { context_name = "kind-composition-alpha" }
   }
   override_resource {
-    target          = module.clusters["beta"].kind_cluster.default
-    values          = { context_name = "kind-composition-beta" }
+    target = module.clusters["beta"].kind_cluster.default
+    values = { context_name = "kind-composition-beta" }
   }
 
   assert {
