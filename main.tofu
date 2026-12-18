@@ -1,4 +1,10 @@
 # Runnable root wrapper. Reusable consumers should call modules/kind-cluster.
+locals {
+  # The controller mounts the same local socket used by the Docker provider.
+  # The placeholder keeps validation harmless when the controller is disabled.
+  cloud_provider_docker_socket_path = var.enable_ingress_lb ? trimprefix(var.docker_host, "unix://") : "/var/run/docker.sock"
+}
+
 module "cluster" {
   source = "./modules/kind-cluster"
 
@@ -23,4 +29,5 @@ module "cloud_provider" {
 
   cloud_provider_kind_image           = var.cloud_provider_kind_image
   cloud_provider_kind_gateway_channel = var.cloud_provider_kind_gateway_channel
+  docker_socket_path                  = local.cloud_provider_docker_socket_path
 }

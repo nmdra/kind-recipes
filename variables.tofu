@@ -82,7 +82,7 @@ variable "ingress_port_mappings" {
 
 variable "docker_host" {
   type        = string
-  description = "Docker provider endpoint for this root wrapper. Does not configure the Kind endpoint."
+  description = "Docker provider endpoint for this root wrapper. When the controller is enabled, its socket mount is derived from a local unix:// endpoint. Does not configure the Kind endpoint."
   default     = "unix:///var/run/docker.sock"
   nullable    = false
 }

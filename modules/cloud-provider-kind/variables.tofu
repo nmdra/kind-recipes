@@ -1,3 +1,15 @@
+variable "container_name" {
+  type        = string
+  description = "Docker container name for the shared controller. Keep one controller per local Docker daemon."
+  default     = "cloud-provider-kind"
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.container_name) != ""
+    error_message = "The controller container name must be nonblank."
+  }
+}
+
 variable "cloud_provider_kind_image" {
   type        = string
   description = "Cloud-provider-kind controller image."
@@ -29,7 +41,7 @@ variable "docker_socket_path" {
   nullable    = false
 
   validation {
-    condition     = trimspace(var.docker_socket_path) != ""
-    error_message = "The local Docker socket path must be nonblank."
+    condition     = startswith(var.docker_socket_path, "/")
+    error_message = "The Docker socket must be an absolute local host path such as /var/run/docker.sock. Remote Docker endpoints are not supported."
   }
 }

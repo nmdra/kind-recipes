@@ -5,7 +5,7 @@ resource "docker_image" "cloud_provider" {
 
 resource "docker_container" "cloud_provider" {
   image   = docker_image.cloud_provider.image_id
-  name    = "cloud-provider-kind"
+  name    = var.container_name
   command = ["--gateway-channel=${var.cloud_provider_kind_gateway_channel}"]
 
   network_mode = "kind"
