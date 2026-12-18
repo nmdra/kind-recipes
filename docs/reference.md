@@ -1,12 +1,12 @@
 # Configuration reference
 
-This reference covers the cluster module, the controller module, and the root wrapper. Configure providers in the calling root. See [the user guide](user-guide.md) for root operations. See [the recipe index](../recipes/README.md) for independent module configurations. Each recipe has one annotated `main.tf` with version requirements, providers, variables, module calls, and outputs. This does not change the separate files in the root wrapper or reusable modules.
+This reference covers the cluster module, the controller module, and the root wrapper. Configure providers in the calling root. See [the user guide](user-guide.md) for root operations. See [the recipe index](../recipes/README.md) for independent module configurations. Each recipe has one annotated `main.tofu` with version requirements, providers, variables, module calls, and outputs. This does not change the separate files in the root wrapper or reusable modules.
 
 ## Cluster inputs
 
 The child module and root wrapper use the same input names. The table shows the effective module defaults. The root wrapper uses `null` for pass-through inputs and delegates shared defaults and validation to the child modules. An omitted override or an explicit `null` selects the child module default.
 
-The root wrapper keeps its own defaults for `kind_cluster_config_path`, `enable_ingress_lb`, and `docker_host`. The child module still requires a kubeconfig path. Root input types remain declared so Terraform can check and convert values before forwarding them.
+The root wrapper keeps its own defaults for `kind_cluster_config_path`, `enable_ingress_lb`, and `docker_host`. The child module still requires a kubeconfig path. Root input types remain declared so OpenTofu can check and convert values before forwarding them.
 
 | Input | Type | Default / behavior |
 | --- | --- | --- |
@@ -36,17 +36,18 @@ Kubeadm patches use `kubeadm.k8s.io/v1beta4` name/value lists for extra argument
 
 | Scope | Input | Default / behavior |
 | --- | --- | --- |
+| Controller child only | `container_name` | `cloud-provider-kind`; nonblank name of the shared controller container |
 | Controller child and root | `cloud_provider_kind_image` | `registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0`; nonblank |
 | Controller child and root | `cloud_provider_kind_gateway_channel` | `standard`; also accepts `experimental` or `disabled` |
-| Controller child only | `docker_socket_path` | `/var/run/docker.sock`; host socket mounted into the controller |
+| Controller child only | `docker_socket_path` | `/var/run/docker.sock`; absolute local host socket mounted at `/var/run/docker.sock` inside the controller; remote endpoints are rejected |
 | Root only | `enable_ingress_lb` | `false`; controls whether to instantiate the controller child |
-| Root only | `docker_host` | `unix:///var/run/docker.sock`; configures the root Docker provider only |
+| Root only | `docker_host` | `unix:///var/run/docker.sock`; configures the root Docker provider and, when the controller is enabled, the controller socket derived with `trimprefix(var.docker_host, "unix://")` |
 
-The controller module validates controller image and Gateway channel overrides only when `enable_ingress_lb` is `true`. When the controller is disabled, the root wrapper does not instantiate that module.
+The root wrapper instantiates the controller module only when `enable_ingress_lb` is `true`. The controller module validates nonblank names, controller image, Gateway channel, and absolute local `docker_socket_path` values. When the controller is disabled, the root still passes a valid local placeholder socket so an unrelated remote `docker_host` setting can validate.
 
 The standard channel enables Gateway API and the included Ingress-to-Gateway translation. The experimental channel adds experimental resources and features. The disabled channel disables the included Gateway/Ingress support. It does not disable LoadBalancer Services. The included workflow does not need a third-party Ingress controller.
 
-The modules do not provide general remote-Docker support. The Kind endpoint, Docker provider endpoint, and mounted socket are separate settings. A change to `docker_host` does not configure Kind. It does not make the controller socket match that endpoint.
+The modules do not provide general remote-Docker support. When the controller is enabled, the root wrapper and networking recipe derive the mounted socket from a `unix://` `docker_host`, so the Docker provider and controller point at the same local daemon. Enabling the controller with a remote endpoint fails validation with a clear error. A change to `docker_host` does not configure Kind. In custom calling roots, keep `docker_host` and `docker_socket_path` aligned manually.
 
 ## Local application images
 
@@ -57,9 +58,9 @@ The provider loads images onto all nodes. It loads the images again after cluste
 For an intentional reload of an already configured mutable tag in the root wrapper:
 
 ```bash
-terraform plan -replace='module.cluster.kind_load.local_images["myapp:dev"]'
+tofu plan -replace='module.cluster.kind_load.local_images["myapp:dev"]'
 # After approval, review the fresh apply plan:
-terraform apply -replace='module.cluster.kind_load.local_images["myapp:dev"]'
+tofu apply -replace='module.cluster.kind_load.local_images["myapp:dev"]'
 ```
 
 If the calling root uses a different module address, use that address. Restart affected pods separately. See the [application walkthrough](user-guide.md#load-local-application-images).
@@ -68,10 +69,12 @@ If the calling root uses a different module address, use that address. Restart a
 
 The cluster module supplies `cluster_name`, `cluster_context`, and `kubeconfig_path`. The root wrapper forwards these outputs. All three values come from the managed cluster resource. `cluster_context` is the provider's canonical context, normally `kind-<name>`. It is not a custom alias. `kubeconfig_path` is the expanded resource path.
 
+The controller module supplies `container_name` and `container_id` for the managed singleton controller. Neither output exposes credentials.
+
 ```bash
 # Read the managed target instead of using current-context.
-KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path) &&
-CLUSTER_CONTEXT=$(terraform output -raw cluster_context) &&
+KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path) &&
+CLUSTER_CONTEXT=$(tofu output -raw cluster_context) &&
 kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" get nodes
 ```
 
@@ -79,7 +82,7 @@ Do not rely on current-context. The provider can change the dedicated file when 
 
 ## Networking limits and known issue
 
-**Full networking acceptance remains blocked by [Gateway issue #3](https://github.com/nmdra/kind-recipes/issues/3).** Historical tests passed core cluster behavior, Ingress HTTP, LoadBalancer added-port traffic, and Gateway added-listener traffic. HTTP recovery failed after a Gateway proxy restart. These are historical results. They do not establish live acceptance of the new module layout. The repository does not distribute local acceptance checks. The project supplies no custom image or workaround. See [historical evidence](compatibility.md#historical-live-results).
+**Full networking acceptance remains blocked by [Gateway issue #3](https://github.com/nmdra/kind-recipes/issues/3).** Historical tests passed core cluster behavior, Ingress HTTP, LoadBalancer added-port traffic, and Gateway added-listener traffic. HTTP recovery failed after a Gateway proxy restart. These are historical results. They do not establish live acceptance of the new module layout. The repository does not distribute local acceptance checks. The project supplies no custom image or workaround. See [historical evidence](compatibility.md#historical-terraform-results).
 
 Upstream chooses connectivity automatically. If you explicitly set `--enable-lb-port-mapping` or `--enable-lb-tunnel`, you disable automatic detection. This applies even if you set the flag to false. This project supplies neither flag and adds no tunnel privileges. A socket mount does not prove access to required host interfaces. Static Kind node mappings do **not** expose Envoy proxies. Use a discovered published host port only if the selected mode supplies one. Direct access to container IP addresses depends on the platform.
 
@@ -89,7 +92,7 @@ Ingress translation can differ from other controllers in wildcard-host behavior 
 
 | Component | Retained constraint / target |
 | --- | --- |
-| Terraform | `~> 1.15.0` |
+| OpenTofu | `~> 1.13.12` |
 | Kind provider | `~> 0.13.0` |
 | Docker provider | `~> 4.6.0` |
 | Random provider | `~> 3.9.1` |

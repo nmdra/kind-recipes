@@ -2,17 +2,17 @@
 
 This recipe creates a disposable single-node Kind cluster from a node image that you build first. The required `kind_cluster_node_image` input has **no default**. Thus, the recipe cannot silently use the stable node image.
 
-The annotated [main.tf](main.tf) contains the versions, providers, input variables, module calls, and outputs. No other Terraform file is required.
+The annotated [main.tofu](main.tofu) contains the versions, providers, input variables, module calls, and outputs. Copy the whole recipe directory; no other OpenTofu configuration file is required.
 
 Choose one build workflow below. Run all commands from `recipes/kubernetes-alpha` unless stated otherwise. Build into the same local Docker daemon that the Kind provider uses. See the [recipe index](../README.md) for common requirements.
 
 ## Compatibility and safety
 
-- Use host Kind CLI v0.33.0 to match the provider's embedded Kind version. Changing the CLI does not upgrade the Terraform provider.
+- Use host Kind CLI v0.33.0 to match the provider's embedded Kind version. Changing the CLI does not upgrade the OpenTofu provider.
 - This recipe demonstrates image selection. It does not guarantee support for every alpha version or source commit. Very new Kubernetes code can need Kind support that the pinned provider does not have.
 - Alpha features are not all enabled automatically. Supply only feature gates and APIs supported by the exact build.
 - Use a separate cluster and kubeconfig. Changing the node image can replace the cluster and delete workloads and node-local data.
-- Use a new tag for each build. Terraform does not detect a changed local image behind an unchanged tag.
+- Use a new tag for each build. OpenTofu does not detect a changed local image behind an unchanged tag.
 - Match image architecture to the Docker host. Source builds require Kubernetes build dependencies, Docker buildx, and substantial CPU, memory, and disk space. See [Kind's image-build guide](https://kind.sigs.k8s.io/docs/user/quick-start/#building-images).
 - These instructions do not claim an alpha image build or live alpha-cluster acceptance.
 
@@ -58,13 +58,13 @@ After either build workflow, keep `NODE_IMAGE` set in the same shell:
 export TF_VAR_kind_cluster_node_image="$NODE_IMAGE"
 mkdir -p "$HOME/.kube"
 # Download the Git module and providers without creating a cluster.
-terraform init -backend=false
-# Check the single-file Terraform configuration.
-terraform validate
+tofu init -backend=false -lockfile=readonly
+# Check the single-file OpenTofu configuration.
+tofu validate
 # Review the planned changes before applying.
-terraform plan
+tofu plan
 # Only after reviewing and approving the plan:
-terraform apply
+tofu apply
 ```
 
 The environment variable supplies the same image to plan and apply. For repeatable use, save `kind_cluster_node_image` in this recipe's private `terraform.tfvars` instead and remove the environment override. Review the same inputs for every plan and apply. Do not reuse another recipe's state.
@@ -83,8 +83,8 @@ Feature gate values are booleans. Runtime configuration values are strings. Thes
 
 ```bash
 # Read the target from this recipe's state, not the active kubectl context.
-KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path) &&
-CLUSTER_CONTEXT=$(terraform output -raw cluster_context)
+KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path) &&
+CLUSTER_CONTEXT=$(tofu output -raw cluster_context)
 kube() {
   kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" \
     --request-timeout=15s "$@"
@@ -105,13 +105,25 @@ Keep the required image input available while reviewing and destroying this reci
 
 ```bash
 # Review destruction before you approve it.
-terraform plan -destroy
+tofu plan -destroy
 # Only after approval:
-terraform destroy
-# After destruction, stop exporting example inputs into later Terraform commands:
+tofu destroy
+# After destruction, stop exporting example inputs into later OpenTofu commands:
 unset TF_VAR_kind_cluster_node_image
 ```
 
 State and kubeconfig can contain credentials. Keep them private. The module has no custom context-switching provisioners. However, the provider can modify its dedicated kubeconfig.
 
 The built node image remains in local Docker after cluster destruction. Remove only its exact tag if you own it and no other cluster needs it. Do not use broad Docker prune commands.
+
+## Overrides
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `cluster_name` | `example-kubernetes-alpha` | Cluster name and default kubeconfig name |
+| `kubeconfig_path` | `null` | Dedicated kubeconfig path; null derives `~/.kube/kind-<cluster_name>` |
+| `kind_cluster_node_image` | required | Locally built and tagged alpha/source node image |
+| `feature_gates` | `{}` | Gates supported by the exact build |
+| `runtime_config` | `{}` | API settings supported by the exact build |
+
+Set overrides with `TF_VAR_*`, `-var`, or a private `terraform.tfvars`. Do not set feature gates or runtime APIs that the selected build does not support.

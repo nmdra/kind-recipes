@@ -13,7 +13,7 @@ This recipe creates a Kind cluster from a locally built Kubernetes v1.38 node im
 
 Kind has no published v1.38 node image. Thus, the required `kind_cluster_node_image` input has **no default**. Build the image before you apply the recipe.
 
-The annotated [main.tf](main.tf) contains the versions, providers, input variable, module call, and outputs. No other Terraform file is required.
+The annotated [main.tofu](main.tofu) contains the versions, providers, input variable, module call, and outputs. Copy the whole recipe directory; no other OpenTofu configuration file is required.
 
 ## Build the node image
 
@@ -26,7 +26,7 @@ kind build node-image --type release --image="$NODE_IMAGE" v1.38.0
 docker image inspect "$NODE_IMAGE"
 ```
 
-The image tag is local. Terraform does not detect a changed image behind an unchanged tag. Use a new tag for each build.
+The image tag is local. OpenTofu does not detect a changed image behind an unchanged tag. Use a new tag for each build.
 
 ## Compatibility and safety
 
@@ -43,15 +43,15 @@ See the [recipe index](../README.md) for common requirements. Use fresh state. C
 ```bash
 mkdir -p "$HOME/.kube"
 # Download the Git module and providers without creating a cluster.
-terraform init -backend=false
-# Check the single-file Terraform configuration.
-terraform validate
+tofu init -backend=false -lockfile=readonly
+# Check the single-file OpenTofu configuration.
+tofu validate
 # Supply the local image to the plan and the apply.
 export TF_VAR_kind_cluster_node_image="kindest/node:v1.38.0-local"
 # Review the planned changes before applying.
-terraform plan
+tofu plan
 # Only after reviewing and approving the plan:
-terraform apply
+tofu apply
 ```
 
 For repeatable use, save `kind_cluster_node_image` in this recipe's private `terraform.tfvars` and remove the environment override.
@@ -64,8 +64,8 @@ Select the cluster through its outputs, not the active context:
 
 ```bash
 # Read the target from this recipe's state, not the active kubectl context.
-KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path) &&
-CLUSTER_CONTEXT=$(terraform output -raw cluster_context)
+KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path) &&
+CLUSTER_CONTEXT=$(tofu output -raw cluster_context)
 kube() {
   kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" \
     --request-timeout=15s "$@"
@@ -86,12 +86,22 @@ Back up anything you need. Then review destruction from this directory:
 
 ```bash
 # Review destruction before you approve it.
-terraform plan -destroy
+tofu plan -destroy
 # Only after approval:
-terraform destroy
+tofu destroy
 unset TF_VAR_kind_cluster_node_image
 ```
 
 The built node image remains in local Docker after cluster destruction. Remove only its exact tag if you own it and no other cluster needs it. Do not use broad Docker prune commands.
 
-This destroys only resources that this recipe's state owns. Kubeconfig files and Terraform state can contain credentials. Keep them private and outside Git. The module has no custom context-switching provisioners. However, the provider can modify its dedicated kubeconfig.
+This destroys only resources that this recipe's state owns. Kubeconfig files and OpenTofu state can contain credentials. Keep them private and outside Git. The module has no custom context-switching provisioners. However, the provider can modify its dedicated kubeconfig.
+
+## Overrides
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `cluster_name` | `kubernetes-138` | Cluster name and default kubeconfig name |
+| `kubeconfig_path` | `null` | Dedicated kubeconfig path; null derives `~/.kube/kind-<cluster_name>` |
+| `kind_cluster_node_image` | required | Locally built and tagged Kubernetes 1.38 node image |
+
+Set the required image with `TF_VAR_kind_cluster_node_image` or a private `terraform.tfvars`.

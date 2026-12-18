@@ -18,6 +18,10 @@ feature_gates  = {}
 # GangScheduling is not a 1.37 gate. OpportunisticBatching is already default-on.
 
 # Network / Ingress: controller watches ALL Kind clusters on the Docker daemon.
+# docker_host configures the Docker provider and, when the controller is enabled,
+# the controller's mounted socket. It must be a local unix:// endpoint for the controller.
+# Example Docker Desktop or rootless socket: "unix:///run/user/1000/docker.sock"
+docker_host                         = "unix:///var/run/docker.sock"
 enable_ingress_lb                   = false
 cloud_provider_kind_image           = "registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0"
 cloud_provider_kind_gateway_channel = "standard" # standard, experimental, disabled

@@ -1,6 +1,6 @@
 # Configuration templates
 
-`terraform.tfvars.example` is a sample for the repository root, where you can run Terraform. Terraform does not automatically load variables from this directory.
+`terraform.tfvars.example` is a sample for the repository root, where you can run OpenTofu. OpenTofu retains the `terraform.tfvars` file name; it does not automatically load variables from this directory.
 
 From the repository root, copy the sample only if no private file exists:
 

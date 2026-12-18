@@ -12,6 +12,7 @@ This guide covers the root wrapper for one local development cluster. The reusab
 - [Build a custom node image](#build-a-custom-node-image)
 - [Enable networking](#enable-networking)
 - [Configure Kubernetes](#configure-kubernetes)
+- [Migrate from Terraform to OpenTofu](#migrate-from-terraform-to-opentofu)
 - [Upgrade or replace a cluster](#upgrade-or-replace-a-cluster)
 - [Troubleshooting](#troubleshooting)
 - [Clean up](#clean-up)
@@ -27,51 +28,60 @@ recipes/            Independent runnable single-file module recipes
 modules/
   kind-cluster/     One Kind cluster and optional local application images
   cloud-provider-kind/  One shared controller per Docker daemon
-main.tf             Runnable root wrapper
-variables.tf        Root inputs
-outputs.tf          Root outputs
-providers.tf        Root provider configuration
-versions.tf         Terraform and provider requirements
-Makefile            Root convenience commands
+main.tofu             Runnable root wrapper
+variables.tofu        Root inputs
+outputs.tofu          Root outputs
+providers.tofu        Root provider configuration
+versions.tofu         OpenTofu and provider requirements
+Makefile              Root convenience commands
+tests/                Tracked mock-provider OpenTofu tests
+scripts/              Recipe validation helper
 ```
 
-Each recipe keeps its Terraform configuration in one annotated `main.tf`: version requirements, provider configurations, input variables, module calls, and outputs. Recipe READMEs explain prerequisites, approval steps, and cleanup. This single-file pattern applies only to recipe consumers. The root wrapper keeps the separate files shown above. Reusable modules keep their existing implementation layout.
+Each recipe keeps its OpenTofu configuration in one annotated `main.tofu`: version requirements, provider configurations, input variables, module calls, and outputs. Recipe READMEs explain prerequisites, approval steps, and cleanup. This single-file pattern applies only to recipe consumers. The root wrapper keeps the separate files shown above. Reusable modules keep their existing implementation layout.
 
 The root wrapper declares pass-through input types but does not repeat child-module validation or shared defaults. For those inputs, an omitted value or `null` selects the child module default. The root keeps its own kubeconfig path, controller enable flag, and Docker endpoint defaults.
 
-The root also retains its provider lockfile and standard tool configuration. Private tfvars, state, backups, and `.terraform/` stay local and are ignored by Git. Local test files are not distributed with the repository.
+The root retains its provider lockfile `.terraform.lock.hcl` and OpenTofu's legacy names: `terraform {}` blocks, `terraform.tfvars`, `terraform.tfstate`, `.terraform.lock.hcl`, and `.terraform/` keep their traditional names. Configuration files use `.tofu`; Terraform cannot read the renamed configuration. Private tfvars, state, backups, and `.terraform/` stay local and are ignored by Git. Tracked mock-provider tests live under `tests/` and run with `tofu test` after initialization; no test creates Docker or Kubernetes resources.
 
 ## Convenience commands
 
 | Command | Effect |
 | --- | --- |
 | `make help` | List targets |
-| `make init` | Initialize the root configuration |
+| `make init` / `make validate` | Initialize or validate the root configuration |
+| `make plan` / `make plan-destroy` | Show the root infrastructure or destruction plan |
 | `make status` | Inspect the root-state cluster through explicit outputs |
-| `make lint` | Check formatting, validate, and run TFLint |
-| `make format` | Rewrite Terraform formatting; review the diff |
+| `make check` | Check formatting (`tofu fmt -check -recursive`) and validate; `make lint` is a compatibility alias without TFLint |
+| `make format` | Rewrite OpenTofu formatting; review the diff |
 | `make build-node-image` | Build a node image from Kubernetes release binaries |
-| `make up` / `make down` | Auto-approved root apply/destroy |
+| `make apply` / `make destroy` | Apply/destroy the root configuration; prompts unless `AUTO_APPROVE=1` |
+| `make up` / `make down` | Interactive apply/destroy aliases; prompt unless `AUTO_APPROVE=1` |
+| `make recipe-init RECIPE=<name>` | Initialize a recipe root with its committed lockfile |
+| `make recipe-plan RECIPE=<name>` | Show a recipe plan |
+| `make recipe-apply RECIPE=<name>` | Apply a recipe; prompts unless `AUTO_APPROVE=1` |
+| `make recipe-status RECIPE=<name>` | Inspect a single-cluster recipe through its explicit outputs |
+| `make recipe-plan-destroy RECIPE=<name>` | Show a recipe destruction plan |
+| `make recipe-destroy RECIPE=<name>` | Destroy a recipe; prompts unless `AUTO_APPROVE=1` |
 
-Commands that depended on untracked local tests are not public Makefile targets.
+`RECIPE` is required for recipe targets and must name a directory under `recipes/`. Recipe targets run `tofu -chdir=recipes/$(RECIPE)` with the same `TOFU` override and approval behavior as root targets. `AUTO_APPROVE=1` is the only way to skip interactive approval, so use it only for an intentional unattended run. Static checks use `tofu fmt` and `tofu validate`; TFLint is removed. Tracked mock tests run with `tofu test`, and `scripts/validate-recipes.sh` validates all recipes against local modules with `-lockfile=readonly`.
 
 ## Prerequisites
 
 | Component | Requirement |
 | --- | --- |
-| Terraform | 1.15.x; the configuration requires `~> 1.15.0` |
-| Docker | A working local daemon; the controller expects `/var/run/docker.sock` |
+| OpenTofu | 1.13.x; the configuration requires `~> 1.13.12` |
+| Docker | A working local daemon with a local Unix socket; the default is `/var/run/docker.sock` |
 | kubectl | 1.37 is the acceptance target for Kubernetes 1.37 |
-| Host Kind CLI | 0.33.0 for custom node-image builds. The Terraform provider does not use this executable to create clusters. |
+| Host Kind CLI | 0.33.0 for custom node-image builds. The OpenTofu provider does not use this executable to create clusters. |
 | Make | Optional convenience commands from the repository root |
-| Optional lint tool | TFLint for `make lint` |
 
-Terraform installs the locked providers: Kind 0.13.0, Docker 4.6.0, and Random 3.9.1. The Kind provider includes an embedded Kind 0.33.0 library. A different host Kind executable does not change the provider's embedded library.
+OpenTofu installs the locked providers: Kind 0.13.0, Docker 4.6.0, and Random 3.9.1. The Kind provider includes an embedded Kind 0.33.0 library. A different host Kind executable does not change the provider's embedded library.
 
 Check your tools and Docker access:
 
 ```bash
-terraform version
+tofu version
 docker info
 kubectl version --client
 make help
@@ -81,15 +91,15 @@ kind version
 
 The node image supports amd64 and arm64 on matching host platforms. The live tests used Linux amd64 with kubectl 1.36.4 and host Kind 0.32.0. These results do not certify every host platform or the full target tool matrix. Remote Docker daemons and rootless networking are not verified.
 
-Docker socket access gives broad control over the host. Do not expose the socket to untrusted workloads. Do not treat the controller container as a security boundary.
+Docker socket access gives broad control over the host. Do not expose the socket to untrusted workloads. Do not treat the controller container as a security boundary. The root `docker_host` variable configures the Docker provider. When `enable_ingress_lb = true`, the root derives the controller's mounted socket from `docker_host` by stripping `unix://`, so both must agree. Use the Docker Desktop or rootless socket path when applicable, for example `docker_host = "unix:///run/user/1000/docker.sock"`. Check `docker context inspect` if you are unsure which socket your local daemon uses. Remote TCP/SSH endpoints are unsupported when the controller is enabled; with the controller disabled, the root passes a valid placeholder socket so an unrelated remote provider configuration can still validate.
 
 ## Create your first cluster
 
-**Use a new checkout with no existing Terraform state for this procedure.** If the checkout already manages a cluster, use [Upgrade or replace a cluster](#upgrade-or-replace-a-cluster) instead. A plan can replace existing infrastructure even if you only intended to try a new setting.
+**Use a new checkout with no existing OpenTofu state for this procedure.** If the checkout already manages a cluster, use [Upgrade or replace a cluster](#upgrade-or-replace-a-cluster) instead. A plan can replace existing infrastructure even if you only intended to try a new setting.
 
 ### Quick start
 
-Use fresh state. Install Docker, Terraform 1.15.x, and a compatible kubectl. Then run from the repository root:
+Use fresh state. Install Docker, OpenTofu 1.13.x, and a compatible kubectl. Then run from the repository root:
 
 ```bash
 if [ ! -e terraform.tfvars ]; then
@@ -97,15 +107,15 @@ if [ ! -e terraform.tfvars ]; then
 fi
 # Review and edit terraform.tfvars without overwriting existing private settings.
 mkdir -p "$HOME/.kube"
-terraform init -lockfile=readonly
-terraform validate
-terraform plan
+tofu init -lockfile=readonly
+tofu validate
+tofu plan
 # Only after reviewing and approving the new plan:
-terraform apply
+tofu apply
 make status
 ```
 
-`terraform apply` asks for approval. **`make up` and `make down` auto-approve** and can replace or destroy infrastructure. Do not use these commands to bypass plan review.
+`tofu apply` asks for approval. `make up` and `make down` also ask for approval by default. Only `AUTO_APPROVE=1` adds `-auto-approve`; do not use it to bypass plan review.
 
 ### Detailed procedure
 
@@ -142,33 +152,33 @@ make status
 3. Initialize the provider selections in the repository. Check the configuration:
 
    ```bash
-   terraform init -lockfile=readonly
-   terraform fmt -check -recursive
-   terraform validate
+   tofu init -lockfile=readonly
+   tofu fmt -check -recursive
+   tofu validate
    ```
 
-   Initialization downloads providers and writes local metadata. Validation does not create a cluster. The repository does not distribute local test scripts.
+   Initialization downloads providers and writes local metadata. Validation does not create a cluster. Tracked mock-provider tests live in `tests/`; run `tofu test` after initialization. `./scripts/validate-recipes.sh` validates recipe roots against local modules without applying. TFLint is not used.
 
 4. Review the real infrastructure plan:
 
    ```bash
-   terraform plan
+   tofu plan
    ```
 
-   In a new checkout, expect the plan to create resources. If the plan includes unexpected destruction or replacement, stop. Do not run `terraform init -upgrade` only to remove a lockfile mismatch.
+   In a new checkout, expect the plan to create resources. If the plan includes unexpected destruction or replacement, stop. Do not run `tofu init -upgrade` only to remove a lockfile mismatch.
 
 5. After approval, create the cluster:
 
    ```bash
-   terraform apply
+   tofu apply
    ```
 
-   `terraform apply` makes a new plan and asks for approval. Review the new plan. The alternative command `make up` uses `-auto-approve`. It does not include this approval step.
+   `tofu apply` makes a new plan and asks for approval. Review the new plan. `make up` also prompts unless `AUTO_APPROVE=1`; use `make plan` or `tofu plan` to review first.
 
 6. Inspect the results:
 
    ```bash
-   terraform output
+   tofu output
    make status
    ```
 
@@ -176,17 +186,17 @@ make status
 
 ## Select and inspect the cluster
 
-The root wrapper forwards `cluster_name`, `cluster_context`, and `kubeconfig_path` from `module.cluster`. These values come from the cluster resource. For a cluster named `dev`, the canonical context is normally `kind-dev`. Always get the actual value from Terraform outputs. Cluster names never receive an `-ing` suffix. There is no custom local-exec or alias switching. The provider can modify the dedicated kubeconfig during resource operations.
+The root wrapper forwards `cluster_name`, `cluster_context`, and `kubeconfig_path` from `module.cluster`. These values come from the cluster resource. For a cluster named `dev`, the canonical context is normally `kind-dev`. Always get the actual value from OpenTofu outputs. Cluster names never receive an `-ing` suffix. There is no custom local-exec or alias switching. The provider can modify the dedicated kubeconfig during resource operations.
 
 In your Bash session, load the outputs. Define a helper that checks these outputs:
 
 ```bash
-KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path)
-CLUSTER_CONTEXT=$(terraform output -raw cluster_context)
+KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path)
+CLUSTER_CONTEXT=$(tofu output -raw cluster_context)
 kube() {
   if [ -z "${KUBECONFIG_PATH:-}" ] || [ ! -f "$KUBECONFIG_PATH" ] ||
      [ -z "${CLUSTER_CONTEXT:-}" ]; then
-    printf 'Missing Terraform kubeconfig/context output. Stop and inspect state.\n' >&2
+    printf 'Missing OpenTofu kubeconfig/context output. Stop and inspect state.\n' >&2
     return 1
   fi
   kubectl --kubeconfig="$KUBECONFIG_PATH" --context="$CLUSTER_CONTEXT" \
@@ -209,14 +219,14 @@ Keep settings that you use regularly in `terraform.tfvars`. Git ignores this fil
 For each change:
 
 1. Edit the intended input.
-2. Run `terraform validate` and `terraform plan`.
+2. Run `tofu validate` and `tofu plan`.
 3. Check replacement and deletion actions.
 4. If the cluster will be replaced, back up workloads and get approval.
-5. Run `terraform apply`. Verify the resulting cluster.
+5. Run `tofu apply`. Verify the resulting cluster.
 
 Changes to node counts, node images, kubeadm patches, mounts, and Kind configuration do not provide an in-place Kubernetes upgrade. Treat each cluster replacement as loss of workloads and node-local data.
 
-Makefile overrides are temporary. For example, `make up WORKER_NODE_COUNT=2` does not save the value in your variables file. Without that override, a later apply can plan to change the value again. For normal use, prefer saved configuration. Do not use an auto-approved override to bypass plan review.
+Makefile overrides are temporary. For example, `make up WORKER_NODE_COUNT=2` does not save the value in your variables file. Without that override, a later apply can plan to change the value again. For normal use, prefer saved configuration. Do not use `AUTO_APPROVE=1` to bypass plan review.
 
 The setting `control_plane_node_count = 3` creates a development HA topology. This setting does not make the cluster or its single Docker host suitable for production.
 
@@ -237,7 +247,7 @@ An application image is different from the node image that contains Kubernetes.
    local_images = ["myapp:dev-001"]
    ```
 
-3. From this repository, run `terraform plan`. After approval, run `terraform apply`.
+3. From this repository, run `tofu plan`. After approval, run `tofu apply`.
 4. Specify that tag in your workload manifest. For a strictly local image, set `imagePullPolicy: Never`. If you intend to use registry fallback, set `IfNotPresent`.
 5. Inspect the workload with the explicit `kube` helper. For example, use `kube get pods -A` and `kube describe pod <pod-name> -n <namespace>`.
 
@@ -246,8 +256,8 @@ The provider loads images onto all cluster nodes. It does not pull missing image
 Prefer a new tag for each build. Provider refresh does not compare the ID of a rebuilt local image. It accepts an image that is present on any one node. Thus, provider refresh does not provide full image drift reconciliation. If you intentionally reuse a tag already configured in `local_images`, review and approve an explicit reload:
 
 ```bash
-terraform plan -replace='module.cluster.kind_load.local_images["myapp:dev"]'
-terraform apply -replace='module.cluster.kind_load.local_images["myapp:dev"]'
+tofu plan -replace='module.cluster.kind_load.local_images["myapp:dev"]'
+tofu apply -replace='module.cluster.kind_load.local_images["myapp:dev"]'
 ```
 
 Replace the resource key with your configured tag. After the reload, restart the affected application pods separately. Do not replace the whole cluster only to reload an application image.
@@ -276,15 +286,16 @@ Edit these values in `terraform.tfvars`:
 
 ```hcl
 enable_ingress_lb                   = true
+docker_host                         = "unix:///var/run/docker.sock"
 cloud_provider_kind_image           = "registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0"
 cloud_provider_kind_gateway_channel = "standard"
 ```
 
-The controller module requires only the Docker provider. The module has no provider configuration blocks. It owns uncounted `docker_image.cloud_provider` and `docker_container.cloud_provider` resources. The controller has the fixed Docker name `cloud-provider-kind`.
+The controller module requires only the Docker provider. The module has no provider configuration blocks. It owns uncounted `docker_image.cloud_provider` and `docker_container.cloud_provider` resources. The controller container name defaults to `cloud-provider-kind` and is configurable through the module's `container_name` input; the module exposes `container_name` and `container_id` outputs.
 
-Run at most one controller module instance per Docker daemon. This limit also applies when multiple cluster modules use that daemon. The controller watches all Kind clusters on the daemon and installs Gateway CRDs. Do not take over a controller owned by another checkout. Separate Terraform state alone does not isolate controller access to the daemon.
+Run at most one controller module instance per Docker daemon. This limit also applies when multiple cluster modules use that daemon. The controller watches all Kind clusters on the daemon and installs Gateway CRDs. Do not take over a controller owned by another checkout. Separate OpenTofu state alone does not isolate controller access to the daemon.
 
-In a custom calling root, `docker_socket_path` defaults to `/var/run/docker.sock` and controls the host socket mount. This input does not configure the Docker or Kind provider endpoint. The root wrapper keeps `docker_host` for its Docker provider only. A change to that endpoint does not configure Kind or provide general remote-Docker support.
+The root `docker_host` variable configures the Docker provider and, when `enable_ingress_lb = true`, supplies the controller socket path by stripping `unix://`. If you use Docker Desktop or rootless Docker, set `docker_host` to that local Unix socket path, for example `unix:///run/user/1000/docker.sock`; the mounted socket follows automatically. Enabling the controller with a remote TCP/SSH endpoint fails validation with a clear error. In a custom calling root, set both the Docker provider endpoint and `docker_socket_path` to the same local daemon socket; the module default `docker_socket_path` is `/var/run/docker.sock`. The root wrapper uses a valid placeholder when the controller is disabled so unrelated remote Docker provider settings still validate. The [networking recipe](../recipes/networking/README.md) exposes `docker_host` as a variable and derives the same socket path.
 
 | Channel | Behavior |
 | --- | --- |
@@ -335,6 +346,38 @@ Use kubeadm v1beta4 name/value lists for `extraArgs` and `kubeletExtraArgs`. If 
 
 `extra_mounts` applies to all configured node roles. Use absolute host paths that exist on the Docker host. Where possible, use `read_only = true`. A mount can expose private host files to the cluster. Do not mount a credentials directory only for convenience.
 
+## Migrate from Terraform to OpenTofu
+
+The repository now uses OpenTofu `~> 1.13.12` and `.tofu` configuration files. Terraform can no longer read the renamed configuration, so treat the switch as a deliberate tool migration. Do not mix Terraform and OpenTofu commands against the same state without backups.
+
+1. **Stop and back up before switching.** Use the existing Terraform configuration if you need to inspect or destroy current resources. Back up the state, provider lockfile, private tfvars, and kubeconfig outside the repository; keep the existing state file name (`terraform.tfstate`) because OpenTofu uses it too:
+
+   ```bash
+   umask 077
+   BACKUP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kind-tofu-migration.XXXXXXXX")
+   for file in terraform.tfstate terraform.tfstate.backup .terraform.lock.hcl terraform.tfvars; do
+     if [ -e "$file" ]; then
+       cp -- "$file" "$BACKUP_DIR/"
+     fi
+   done
+   git rev-parse HEAD > "$BACKUP_DIR/previous-commit"
+   printf 'Secure migration backup directory: %s\n' "$BACKUP_DIR"
+   ```
+
+   Move important backups to secure durable storage before relying on them. Do not commit state, lockfile backups, tfvars, or credentials.
+
+2. **Update the checkout only when ready.** Pull or check out the OpenTofu commit. Review the lockfile diff (`git diff "$(cat "$BACKUP_DIR/previous-commit")" -- .terraform.lock.hcl`). Registry host and checksum changes are expected, but provider selections must stay Kind 0.13.0, Docker 4.6.0, and Random 3.9.1. Initialization with the committed lockfile uses `tofu init -backend=false -lockfile=readonly`. Do not use `tofu init -upgrade` only to hide a lockfile mismatch.
+
+3. **Confirm a no-change plan before applying.** Use the same private inputs as before the migration and review `tofu plan`. The first plan against existing state should report no changes to infrastructure. Do not apply during migration verification unless separately approved and after reviewing the plan. `make plan` shows the root plan without approving it. Tracked mock tests (`tofu test`) and recipe validation (`./scripts/validate-recipes.sh`) check configuration without touching infrastructure.
+
+4. **Understand rollback and incompatibility.** Saved plan files cannot be shared between Terraform and OpenTofu; never apply a Terraform plan with OpenTofu or the reverse. If OpenTofu has not written state, restoring the previous commit, backed-up lockfile/state, and previous tool should restore the Terraform workflow. If OpenTofu has written state, restore the backed-up pre-migration state and matching previous lockfile before running Terraform again. Do not assume Terraform can read OpenTofu-written state indefinitely. Review state/provider address translation before accepting any apply.
+
+5. **Review Makefile behavior.** `make up`, `make down`, `make apply`, `make destroy`, and recipe apply/destroy targets now prompt for approval unless `AUTO_APPROVE=1`. If automation depended on the old automatic `-auto-approve`, add the opt-in explicitly after preserving plan review. TFLint is removed; use `make check` (`tofu fmt -check -recursive` and `tofu validate`) instead.
+
+6. **Keep legacy file names.** The `terraform {}` block name, `terraform.tfvars`, `TF_VAR_*`, `terraform.tfstate`, `.terraform.lock.hcl`, and `.terraform/` remain in use because OpenTofu retains them. Only configuration extensions changed from `.tf` to `.tofu`.
+
+The older breaking module-layout procedure below remains relevant if your state predates the reusable modules. The migration note here covers the Terraform-to-OpenTofu tool switch for an already-migrated module layout.
+
 ## Upgrade or replace a cluster
 
 ### Breaking module layout: existing state
@@ -345,7 +388,7 @@ The supported procedure is a deliberate fresh start for disposable development i
 
 1. Keep the prior configuration and its matching state/provider selections available. Before any destructive action, identify the cluster and controller ownership with that configuration.
 2. Back up state, kubeconfig, workload definitions, and persistent data outside the cluster and repository. Use the secure backup guidance below. A state backup is not a workload backup.
-3. With the **prior configuration**, review `terraform plan -destroy`. Obtain explicit approval to destroy that disposable cluster and any owned controller. Only after approval, use the prior configuration for destruction. Do not destroy another state's daemon-wide controller.
+3. With the **prior configuration**, review `tofu plan -destroy`. Obtain explicit approval to destroy that disposable cluster and any owned controller. Only after approval, use the prior configuration for destruction. Do not destroy another state's daemon-wide controller.
 4. Confirm cleanup. Keep the old state and backups as records. For the module layout, use a separate fresh checkout/state. Do not blindly apply or delete state in a way that abandons running resources.
 5. Remove obsolete private enable flags. Review the new defaults and paths. Then follow [Create your first cluster](#create-your-first-cluster). Restore workloads/data only after the new cluster is ready.
 
@@ -353,25 +396,25 @@ If destruction of the cluster is not acceptable, stop. Expert, explicit state mi
 
 ### Later replacements within the new layout
 
-Changes to Git files or the lockfile do not upgrade a running cluster. If you apply a changed node image, Terraform destroys and recreates the cluster. Git rollback and Terraform state restoration do not restore workloads.
+Changes to Git files or the lockfile do not upgrade a running cluster. If you apply a changed node image, OpenTofu destroys and recreates the cluster. Git rollback and OpenTofu state restoration do not restore workloads.
 
-1. **Identify the existing target.** Run `terraform output` and `make status`. Check private image, name, and networking overrides. Do not overwrite your existing variables file with the example.
+1. **Identify the existing target.** Run `tofu output` and `make status`. Check private image, name, and networking overrides. Do not overwrite your existing variables file with the example.
 2. **Make secure backups outside the repository.** State, kubeconfig, and saved plans can contain credentials. For example:
 
    ```bash
    umask 077
    BACKUP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kind-upgrade-backup.XXXXXXXX")
-   terraform state pull > "$BACKUP_DIR/state-before-upgrade.json"
-   KUBECONFIG_PATH=$(terraform output -raw kubeconfig_path)
+   tofu state pull > "$BACKUP_DIR/state-before-upgrade.json"
+   KUBECONFIG_PATH=$(tofu output -raw kubeconfig_path)
    test -f "$KUBECONFIG_PATH" && cp -- "$KUBECONFIG_PATH" "$BACKUP_DIR/kubeconfig"
    printf 'Secure backup directory: %s\n' "$BACKUP_DIR"
    ```
 
    If any backup step fails, stop. Before you rely on required backups, move the backups to secure, durable storage. `/tmp` is not durable storage. `umask 077` also affects files that you create later in this shell.
 3. **Preserve workloads and data.** Keep source manifests or Helm values outside the Kind nodes. Also keep an application-specific backup of persistent data outside the Kind nodes. A state backup is not a data backup. Do not publish exported Secrets or raw diagnostic bundles.
-4. **Initialize and review.** Run `terraform init -lockfile=readonly`, `terraform validate`, and `terraform plan`. Confirm expected provider selections, image digest, replacement actions, context paths, and image reloads. Check that the random name does not change unexpectedly.
-5. **Approve the destructive change.** Apply only when required data can be restored. Before you accept the fresh `terraform apply` plan, review the plan. Avoid `make up` for an unreviewed migration because the command auto-approves.
-6. **Restore and verify.** Load context outputs again. Check server/node versions. Restore application workloads/data. Test required networking. Then run `terraform plan` again. Investigate any unexpected changes that remain.
+4. **Initialize and review.** Run `tofu init -lockfile=readonly`, `tofu validate`, and `tofu plan`. Confirm expected provider selections, image digest, replacement actions, context paths, and image reloads. Check that the random name does not change unexpectedly.
+5. **Approve the destructive change.** Apply only when required data can be restored. Before you accept the fresh `tofu apply` plan, review the plan. Avoid `AUTO_APPROVE=1` for an unreviewed migration; `make up` prompts by default.
+6. **Restore and verify.** Load context outputs again. Check server/node versions. Restore application workloads/data. Test required networking. Then run `tofu plan` again. Investigate any unexpected changes that remain.
 
 For rollback, select a previously tested configuration/provider/node image combination. Review the replacement plan. Recreate the cluster. Restore workloads/data. Do not treat a Git revert as an in-place Kubernetes downgrade. Consider the known Gateway limitation when you make the upgrade decision.
 
@@ -380,7 +423,7 @@ For rollback, select a previously tested configuration/provider/node image combi
 | Symptom | First checks and safe action |
 | --- | --- |
 | Plan still selects an older image | Inspect private tfvars, auto-loaded variables, environment variables, and CLI overrides. Repository defaults do not override explicit values. |
-| Missing `cluster_context` output | Run `terraform output` and inspect state. Do not apply the new layout to old state only to obtain outputs. Use the prior configuration and the breaking-layout procedure. Do not use a guessed current context as an alternative. |
+| Missing `cluster_context` output | Run `tofu output` and inspect state. Do not apply the new layout to old state only to obtain outputs. Use the prior configuration and the breaking-layout procedure. Do not use a guessed current context as an alternative. |
 | Docker socket permission failure | Check `docker info` and daemon/socket access. Do not make the socket world-writable. Docker access effectively gives host-admin access. |
 | `cloud-provider-kind` name conflict | Identify the container owner and the state that manages the container. Do not remove or import the container only to make this checkout apply. |
 | Host port already allocated | Inspect configured `ingress_port_mappings`. Before you use free ports or `[]`, review the resulting replacement plan. |
@@ -408,11 +451,11 @@ Delete only application manifests and namespaces that you own. Follow the chosen
 Before you remove the cluster managed by this checkout, preserve anything you need. Then review destruction:
 
 ```bash
-terraform plan -destroy
+tofu plan -destroy
 # Run only after approval:
-terraform destroy
+tofu destroy
 ```
 
-`make down` also destroys the cluster, but the command auto-approves. Cluster destruction deletes workloads and node-local data. It also removes the cluster's kubeconfig entries. The controller image stays in local storage. Previously loaded application images are not individually unloaded. Their node storage is removed with the cluster.
+`make down` also destroys the cluster and prompts for approval unless `AUTO_APPROVE=1`. Cluster destruction deletes workloads and node-local data. It also removes the cluster's kubeconfig entries. The controller image stays in local storage. Previously loaded application images are not individually unloaded. Their node storage is removed with the cluster.
 
-Do not use `docker system prune`, blanket container removal, or an unrelated checkout's Terraform state to clean up this project.
+Do not use `docker system prune`, blanket container removal, or an unrelated checkout's OpenTofu state to clean up this project.
