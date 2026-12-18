@@ -1,0 +1,28 @@
+name: Validate OpenTofu configuration
+description: Check formatting, validate root and recipe configurations, and run mock-provider tests
+branding:
+  icon: check-circle
+  color: green
+
+runs:
+  using: composite
+  steps:
+    - name: Check formatting
+      shell: bash
+      run: tofu fmt -check -recursive
+
+    - name: Initialize root configuration
+      shell: bash
+      run: tofu init -backend=false -lockfile=readonly -no-color
+
+    - name: Validate root configuration
+      shell: bash
+      run: tofu validate -no-color
+
+    - name: Run mock-provider tests
+      shell: bash
+      run: tofu test -no-color
+
+    - name: Validate recipes against local modules
+      shell: bash
+      run: ./scripts/validate-recipes.sh
